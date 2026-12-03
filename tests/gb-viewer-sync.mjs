@@ -1,8 +1,12 @@
 // Regression gate for the live Great Britain viewer.
 // Building site/ with scripts/build_site.mjs and gb/config.js must reproduce the
 // assets on https://lidarlens.sarsen.org (checked 8 Nov 2026; releases 6 and 7 checked 11 Nov 2026; GEM-15 release 13 Nov 2026; hillshade smoothing 14 Nov 2026; GEM-15 gap fill 14 Nov 2026, live-sw.js only;
-// zero-height fix 15 Nov 2026, live-sw.js only; Ireland release 16 Nov 2026; in-app browser search-box fix 17 Nov 2026; height-precision 17 Nov 2026):
-//   assets/app.778d077a.js  (height-precision, 17 Nov 2026 (Tim pt2323u, "Yes"): CPU Terrarium decode to R32F, self-test through the real Low sun
+// zero-height fix 15 Nov 2026, live-sw.js only; Ireland release 16 Nov 2026; in-app browser search-box fix 17 Nov 2026; height-precision 17 Nov 2026; time limits and Field tooltip 3 Dec 2026):
+//   assets/app.68e75a32.js  (time limits and Field tooltip, 3 Dec 2026 (Tim pt2777u, "make lidarlens live"): time limits on every outside request
+//                            so a hung relay cannot hold a queue slot; a timed-out relay block goes straight to the EA; Field "What is it?" tooltip
+//                            no longer promises a best guess on public sites (compat.66faa212.js, field.fd1d6a95.js, live-sw.js). Trialled on live-test
+//                            (pt2775u). Before: assets/app.778d077a.js, compat.1c25a018.js, field.85917501.js; live-sw.js 9eb3bc74....)
+//   Before: assets/app.778d077a.js  (height-precision, 17 Nov 2026 (Tim pt2323u, "Yes"): CPU Terrarium decode to R32F, self-test through the real Low sun
 //                            and Combined VAT pipeline with Canvas2D fallback, ?renderer=cpu, VAT highlight fix, extra fields in fault reports
 //                            (compat.1c25a018.js). live-sw.js, the config and field.js do not change. Trialled on live-test (pt2320u, pt2321u, pt2323u).
 //                            Before: assets/app.d4cdd7b7.js, compat.912d81c4.js.)
@@ -51,9 +55,9 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const fail = m => { console.error(m); process.exit(1); };
 
 const EXPECT = {
-  'assets/app.778d077a.js': '778d077a8da65466df14dbc61d50c3d0b2db360f9068e0f9cc2b2821223b42b2',
+  'assets/app.68e75a32.js': '68e75a322d65b11e072475fc054bcb29c35694b1e25b227bb9866f87fe61e660',
   'assets/app.25cc4b45.css': '25cc4b4572a35f526af330574252b0193d2b4f4754d11fe7bc0d7b4b2fa866ad',
-  'assets/compat.1c25a018.js': '1c25a018111b077074a1c1df2f5647bb4728daef760087ac3e80aaaaced8c777',
+  'assets/compat.66faa212.js': '66faa2120ea6b481f93a972670abde6372c1898f71ff787fe3cfe26889207768',
 };
 const CONFIG_SHA = '255565ff722f6782500c38cffc75baf220c06f5a06a339573f18d97da4653ce4';   // Ireland release 16 Nov 2026; before it 1fb6b29b... (seabed release 15 Nov 2026), before that abc55743..., before the 13 Nov 2026 zoom-out release: 1b3453eb..., before the GEM-15 release: 93c04c53...
 const REJECTED_CANDIDATE_SHA = 'a02cae18df35d633340bf2b1aa30d298def06752d04c317e75a6c34adc3c7301';
@@ -97,7 +101,7 @@ try {
   const builtCfg = fs.readFileSync(path.join(tmp, 'dist', 'assets', 'config.255565ff.js'));
   if (!builtCfg.equals(cfgBytes)) fail('built config bytes differ from gb/config.js');
   const html = fs.readFileSync(path.join(tmp, 'dist', 'index.html'), 'utf8');
-  for (const name of ['assets/compat.1c25a018.js', 'assets/config.255565ff.js', 'assets/app.778d077a.js', 'assets/app.25cc4b45.css']) {
+  for (const name of ['assets/compat.66faa212.js', 'assets/config.255565ff.js', 'assets/app.68e75a32.js', 'assets/app.25cc4b45.css']) {
     if (!html.includes(name)) fail('built index.html does not reference ' + name);
   }
   // 3D view: must stay a separate, additive script (the main bundle above must not change because of it)
@@ -115,14 +119,14 @@ try {
     console.log('field mode is additive: ' + f);
   }
   // the live-mode service worker and the monument names production serves at the site root (checked against the live files 10 Nov 2026;
-  // live-sw.js: Ireland release 16 Nov 2026 (Irish LiDAR packs, ie/lidar2/); before it 2ef1d262... (zero-height fix 15 Nov 2026, Tim pt2259u), before that 11ae76c9... (seabed release))
-  for (const [rel, expect] of [['live-sw.js', '9eb3bc74bba440e622a056f72aa8f6f2cf4002322a14d96fbf3a4a82a3a1a1b1'], ['towns-ie.json', 'b44c07bd78e972f185409eba458b930c40a99e115b4fa836bfbb2ca2f1a38fbb'], ['towns.json', '9a1cc317f58cdcbb3a40bcdfe10d9276b2c6ecb11c2b5de57331d5deb2c20ab5'], ['nhle_places.json', '5fdbbbbb43410fdbc3c44be935ce77d03e039f1e782cc0fc178884fe442d2911']]) {
+  // live-sw.js: time limits 3 Dec 2026 (hung-relay fallback); before it 9eb3bc74... (Ireland release 16 Nov 2026; unchanged through height-precision 17 Nov), before that 2ef1d262... (zero-height fix 15 Nov 2026, Tim pt2259u), before that 11ae76c9... (seabed release))
+  for (const [rel, expect] of [['live-sw.js', '1fb581e9b048ae28eb995c2ae8656558f6c40416a74b06b9e6df059aaf3648aa'], ['towns-ie.json', 'b44c07bd78e972f185409eba458b930c40a99e115b4fa836bfbb2ca2f1a38fbb'], ['towns.json', '9a1cc317f58cdcbb3a40bcdfe10d9276b2c6ecb11c2b5de57331d5deb2c20ab5'], ['nhle_places.json', '5fdbbbbb43410fdbc3c44be935ce77d03e039f1e782cc0fc178884fe442d2911']]) {
     const got = sha(fs.readFileSync(path.join(tmp, 'dist', rel)));
     if (got !== expect) fail(rel + ' sha256 ' + got + ' != live ' + expect);
   }
   console.log('live-sw.js (gb/make_sw.mjs), towns-ie.json, towns.json (gb/towns.json) and nhle_places.json (gb/places.json) match the release');
   if (html.includes('config.198ea3a0.js')) fail('build renamed the config to the live MD5 filename; that step is not in this source');
-  console.log('gb viewer source reproduces the height-precision build (' + Object.keys(EXPECT).join(', ') + ')');
+  console.log('gb viewer source reproduces the time-limits build (' + Object.keys(EXPECT).join(', ') + ')');
   console.log('config bytes match gb/config.js; build filename is config.255565ff.js (SHA-256), the Ireland release config');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
