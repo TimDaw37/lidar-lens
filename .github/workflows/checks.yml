@@ -1,0 +1,60 @@
+# Checks on every pull request and push to main.
+# build: every config builds, and every service worker and Cloudflare Worker parses. Must pass.
+# browser: two Playwright tests of the gb/config.js build against the live site's tiles and records. They depend on outside services
+# (EA, relay, Historic England), so a failure there is reported but does not block the merge.
+name: checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build every config and check its service worker parses
+        run: |
+          for c in gb/config.js gb/config-live-test.js configs/*.js; do
+            echo "== $c"
+            node scripts/build_site.mjs "$c"
+            node --check dist/live-sw.js
+          done
+      - name: Workers and relays parse
+        run: |
+          for f in worker/src/index.js gb/worker/src/index.js gb/worker/src/index.live-test.js gb/worker/src/scot-core.mjs \
+                   relay/src/index.js relay/src/wales.js gb/relay/src/index.js gb/relay/src/wales.js; do
+            node --check "$f"
+          done
+      - name: The two relay copies are identical
+        run: diff -r relay/src gb/relay/src
+
+  browser:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/build_site.mjs gb/config.js
+      - name: Install Playwright
+        working-directory: tests
+        run: npm i --no-save && npx playwright install --with-deps chromium
+      - name: A hung relay still loads (time limits)
+        working-directory: tests
+        run: node time-limits.test.mjs https://lidarlens.sarsen.org/ ../dist
+      - name: What's here? pin
+        working-directory: tests
+        run: node pin.test.mjs https://lidarlens.sarsen.org/ ../dist

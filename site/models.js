@@ -56,6 +56,6 @@ $('mlist').addEventListener('click',e=>{const a=e.target.closest('a.fly');if(!a)
 $('mq').addEventListener('input',lists);
 $('mshow').addEventListener('change',e=>{on=e.target.checked;on?layer.addTo(map):(map.removeLayer(layer),card.hidden=true)});
 // No models file, or an empty one (e.g. a new area): hide the whole section rather than show 'Models (0)'.
-fetch(MC.url||'models.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{M=d.models||[];if(!M.length){box.hidden=true;return}build();lists()}).catch(()=>{box.hidden=true});
+fetchT(MC.url||'models.json',null,30000).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{M=d.models||[];if(!M.length){box.hidden=true;return}build();lists()}).catch(()=>{box.hidden=true});
 window.__models={get list(){return M},showAt:ll=>showCard(L.latLng(ll),at(L.latLng(ll)))};
 })();

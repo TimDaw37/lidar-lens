@@ -11,12 +11,12 @@ import fs from 'node:fs';import path from 'node:path';
 // small all-GB overview (gbov/), so the whole of GB on screen is a few dozen tiles, not hundreds of zoom 8 ones
 const EWLOW=`
 function straddles(z, x, y) { const n = 2 ** z; let s = 0; for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) s += inScot(tile2lat(y + j / 4, n), tile2lng(x + i / 4, n)) ? 1 : 0; return s > 0 && s < 25 }
-async function ewPart(z, x, y, ev) { if (z < MINZ) { const r = await fetch(new URL(\`ewov/\${z}/\${x}/\${y}.png\`, self.registration.scope)); return r.ok ? r : none() } return tile(z, x, y, ev) }
-async function scPart(z, x, y) { const r = await fetch(new URL(\`terrain/\${z}/\${x}/\${y}.webp\`, self.registration.scope)); return r.ok ? r : none() }
+async function ewPart(z, x, y, ev) { if (z < MINZ) { const r = await fetchT(new URL(\`ewov/\${z}/\${x}/\${y}.png\`, self.registration.scope), null, T_FILE); return r.ok ? r : none() } return tile(z, x, y, ev) }
+async function scPart(z, x, y) { const r = await fetchT(new URL(\`terrain/\${z}/\${x}/\${y}.webp\`, self.registration.scope), null, T_FILE); return r.ok ? r : none() }
 async function ewPx(res) { if (!res || res.status !== 200) return null; const bm = await createImageBitmap(await res.clone().blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const cv = new OffscreenCanvas(256, 256), g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(bm, 0, 0); if (bm.close) bm.close(); return g.getImageData(0, 0, 256, 256) }
 async function route(z, x, y, ev) {
-  if (z < 8) { if (z < 6) return none(); try { const r = await fetch(new URL(\`gbov/\${z}/\${x}/\${y}.png\`, self.registration.scope)); return r.ok ? r : none() } catch (e) { return busy() } }   // zoom 6-7: all-GB overview (gb/make_gbov.py)
+  if (z < 8) { if (z < 6) return none(); try { const r = await fetchT(new URL(\`gbov/\${z}/\${x}/\${y}.png\`, self.registration.scope), null, T_FILE); return r.ok ? r : none() } catch (e) { return busy() } }   // zoom 6-7: all-GB overview (gb/make_gbov.py)
   if (z > 12 || !straddles(z, x, y)) return route1(z, x, y, ev);
   const [a, b] = await Promise.all([scPart(z, x, y).catch(() => null), ewPart(z, x, y, ev).catch(() => null)]);
   const A = await ewPx(a).catch(() => null), B = await ewPx(b).catch(() => null);

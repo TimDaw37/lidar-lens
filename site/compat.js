@@ -1,5 +1,11 @@
 /* LiDAR Lens compatibility shim: plain ES5 so it runs (and can explain) on old browsers. Loaded before the app bundle. */
 (function(){
+  // fetchT(url, init, ms): fetch with a time limit, so one slow or dead source cannot leave the page loading for ever. A caller's own
+  // signal (cancel on pan) still works: either one aborts the request. The timer covers the body too, so r.json() cannot hang.
+  window.fetchT=function(u,init,ms){init=init||{};if(!window.AbortController||!ms)return fetch(u,init);
+    var c=new AbortController(),o={},k,own=init.signal;for(k in init)o[k]=init[k];o.signal=c.signal;
+    if(own){if(own.aborted)c.abort();else own.addEventListener('abort',function(){c.abort()})}
+    setTimeout(function(){c.abort()},ms);return fetch(u,o)};
   if(!Object.fromEntries)Object.fromEntries=function(it){var o={};Array.from(it).forEach(function(kv){o[kv[0]]=kv[1]});return o};
   if(window.Promise&&!Promise.allSettled)Promise.allSettled=function(ps){return Promise.all(Array.from(ps).map(function(p){return Promise.resolve(p).then(function(v){return{status:'fulfilled',value:v}},function(e){return{status:'rejected',reason:e}})}))};
   // Fault report: ring buffers of recent messages and JS errors, gathered into a prefilled email on click.

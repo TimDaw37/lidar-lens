@@ -102,7 +102,7 @@ const PCOL={1:'#1971c2',2:'#e8590c',3:'#2f9e44',4:'#d6336c'},PNAME={1:'Byway ope
 if(!PROW){$('prowbox').hidden=true;$('prowbox').style.display='none'}   // .row is display:flex, which overrides [hidden]
 function setProw(on){$('prowkey').hidden=!on;if(!on){if(prowL)map.removeLayer(prowL);return}
   if(prowL){prowL.addTo(map);return}LZ.msg('Loading rights of way…');
-  prowP=prowP||fetch(PROW.url).then(r=>r.json());prowP.then(g=>{prowL=L.geoJSON(g,{renderer:L.canvas({tolerance:6}),attribution:PROW.attribution,style:f=>({color:PCOL[f.properties.t]||'#d6336c',weight:3,opacity:.9,dashArray:f.properties.t===4?'6 4':null}),
+  prowP=prowP||fetchT(PROW.url,null,30000).then(r=>r.json());prowP.then(g=>{prowL=L.geoJSON(g,{renderer:L.canvas({tolerance:6}),attribution:PROW.attribution,style:f=>({color:PCOL[f.properties.t]||'#d6336c',weight:3,opacity:.9,dashArray:f.properties.t===4?'6 4':null}),
     onEachFeature:(f,l)=>l.bindPopup('<b>'+PNAME[f.properties.t]+'</b>'+(f.properties.r?'<br>'+f.properties.r.replace(/[<>&]/g,''):'')+'<br><small>Working copy of the Definitive Map; check the council\'s map before relying on it.</small>')});
     if($('prow').checked)prowL.addTo(map);LZ.msg('',1)}).catch(()=>LZ.msg('Could not load rights of way',3000))}
 $('prow').onchange=e=>{setProw(e.target.checked);LZ.saveHashSoon()};

@@ -5,7 +5,7 @@ function slot() { return new Promise(r => { if (active < 8) { active++; r() } el
 function free() { const n = q.pop(); if (n) n(); else active-- }
 async function range(url, a, n) {
   await slot();
-  try { for (let t = 0; ; t++) { let r = null; try { r = await fetch(url, { headers: { Range: `bytes=${a}-${a + n - 1}` }, mode: 'cors', credentials: 'omit' }) } catch (e) { if (t >= 2) throw e }
+  try { for (let t = 0; ; t++) { let r = null; try { r = await fetchT(url, { headers: { Range: `bytes=${a}-${a + n - 1}` }, mode: 'cors', credentials: 'omit' }, 20000) } catch (e) { if (t >= 2) throw e }
       if (r && (r.status === 206 || r.status === 200)) return new Uint8Array(await r.arrayBuffer());
       if (r && (r.status < 500 || t >= 2)) throw new Error('SRSP ' + r.status);
       await new Promise(res => setTimeout(res, 400 * (t + 1))) } }
@@ -14,9 +14,9 @@ async function range(url, a, n) {
 async function inflate(u8) { return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()) }
 let ready = null;
 function init() {
-  if (!ready) ready = fetch(new URL('live/index.json', self.registration.scope)).then(r => { if (!r.ok) throw new Error('index ' + r.status); return r.json() }).then(idx => {
+  if (!ready) ready = fetchT(new URL('live/index.json', self.registration.scope), null, T_FILE).then(r => { if (!r.ok) throw new Error('index ' + r.status); return r.json() }).then(idx => {
     idx.has = new Set(idx.chunks);
-    scotInit({ idx, base: idx.base, range, inflate, getChunk: k => fetch(new URL('live/chunks/' + k + '.json', self.registration.scope)).then(r => r.json()) });
+    scotInit({ idx, base: idx.base, range, inflate, getChunk: k => fetchT(new URL('live/chunks/' + k + '.json', self.registration.scope), null, T_FILE).then(r => r.json()) });
   }).catch(e => { ready = null; throw e });
   return ready;
 }
@@ -31,7 +31,7 @@ async function stile(z, x, y, isPre, localFn) {   // localFn: the England/Wales 
     const t0 = Date.now();
     // ONE-WAY shared cache: ask the Worker (R2 hit, or it builds the tile from SRSP itself and stores it). If it has not answered
     // in 4 s or fails, also build here for display; whichever is first is shown. The browser never uploads.
-    const wk = fetch(new URL(`tc/${z}/${x}/${y}.png${localFn ? '?e=2' : ''}`, self.registration.scope))   // England/Wales: ?e=2 = tiles made with the 5 x 5 zero-area rule (new URL, so the year-long HTTP cache of the old ones is not used)
+    const wk = fetchT(new URL(`tc/${z}/${x}/${y}.png${localFn ? '?e=2' : ''}`, self.registration.scope), null, 45000)   // England/Wales: ?e=2 = tiles made with the 5 x 5 zero-area rule (new URL, so the year-long HTTP cache of the old ones is not used)
    .then(async sr => { if (sr.status === 404 && sr.headers.get('X-TC') === 'none') return 'none'; if (!sr.ok) throw sr.status;
       const res = new Response(await sr.blob(), { headers: { 'Content-Type': 'image/png', 'X-Live': sr.headers.get('X-TC') === 'built' ? 'worker-built' : 'shared', 'X-Ms': String(Date.now() - t0) } }); await c.put(key, res.clone()); return res });
     const first = await Promise.race([wk.catch(() => null), new Promise(r => setTimeout(() => r('slow'), 6000))]);

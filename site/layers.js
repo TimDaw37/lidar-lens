@@ -47,7 +47,7 @@ function aimStyle(f){
   return {color,weight:1.6,opacity:.95,fillColor:color,fillOpacity:.12,dashArray:crop&&!earth?'3 3':null}}
 const bgs625={Bedrock:'Geology_625k_Bedrock13265',Superficial:'Geology_625k_Superficial11094'};
 let bgs625P=null;
-function bgs625Names(){if(!bgs625P)bgs625P=fetch('https://map.bgs.ac.uk/arcgis/services/SDDS/Geology_625k/MapServer/WMSServer?service=WMS&request=GetCapabilities&version=1.3.0')
+function bgs625Names(){if(!bgs625P)bgs625P=fetchT('https://map.bgs.ac.uk/arcgis/services/SDDS/Geology_625k/MapServer/WMSServer?service=WMS&request=GetCapabilities&version=1.3.0',null,15000)
   .then(r=>r.ok?r.text():'').then(xml=>{const re=/<Name>([^<]+)<\/Name>[\s\S]{0,400}?<Title>(?:<!\[CDATA\[)?([^\]<]+)/g;let m;
     while((m=re.exec(xml))){if(/Bedrock/i.test(m[2])&&!/Dyke/i.test(m[2])&&!bgs625.BedrockDone){bgs625.Bedrock=m[1];bgs625.BedrockDone=1}if(/Superficial/i.test(m[2])&&!bgs625.SuperficialDone){bgs625.Superficial=m[1];bgs625.SuperficialDone=1}}
     return bgs625}).catch(()=>bgs625);return bgs625P}
@@ -171,7 +171,7 @@ async function loadFs(d){if(!d.on)return;const z=map.getZoom();
     geometryType:'esriGeometryEnvelope',inSR:'4326',outSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:d.fields,
     returnGeometry:'true',f:'geojson',resultRecordCount:String(cap),maxAllowableOffset:String(Math.max(1e-5,(mpp*2)/mdeg))});
   if(d.noPage)q.delete('resultRecordCount');   // HES MapServer rejects pagination params
-  try{const r=await fetch(d.url+'/query?'+q,{signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
+  try{const r=await fetchT(d.url+'/query?'+q,{signal:ac.signal},15000);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
     if(ac.signal.aborted||!d.on)return;if(j.error)throw new Error(j.error.message||'query failed');
     const feats=j.features||[];drawFeats(d,feats);d.have=pad;d.z=z;
     const trunc=feats.length>=cap||j.exceededTransferLimit||(j.properties&&j.properties.exceededTransferLimit);
@@ -225,7 +225,7 @@ map.on('click',async e=>{if(ate){ate=false;return}if(LZ.tool&&LZ.tool())return;
   const parts=[];await Promise.all(targets.map(async d=>{if(!d.wmsLayers)return;
     const q=new URLSearchParams({service:'WMS',version:'1.1.1',request:'GetFeatureInfo',layers:d.wmsLayers,query_layers:d.wmsLayers,styles:d.styles||'',
       srs:'EPSG:3857',bbox:[sw.x,sw.y,ne.x,ne.y].join(','),width:String(size.x),height:String(size.y),x:String(Math.round(pt.x)),y:String(Math.round(pt.y)),info_format:'text/xml',feature_count:'1'});
-    try{const r=await fetch(d.wms+'?'+q);if(!r.ok)return;const attrs=parseFields(await r.text());const html=attrs&&geoHtml(d.name,attrs);if(html)parts.push(html)}catch(_){}}));
+    try{const r=await fetchT(d.wms+'?'+q,null,15000);if(!r.ok)return;const attrs=parseFields(await r.text());const html=attrs&&geoHtml(d.name,attrs);if(html)parts.push(html)}catch(_){}}));
   if(parts.length)L.popup({maxWidth:320}).setLatLng(e.latlng).setContent(parts.join('<hr style="border:0;border-top:1px solid #e5e7eb;margin:6px 0">')+'<div class="m" style="font-size:11px;margin-top:4px">'+esc(targets[0].credit)+'</div>').openOn(map)});
 const prev=window.__lensHashExtra;window.__lensHashExtra=function(p){if(prev)prev(p);const ids=CATALOG.filter(d=>d.on).map(d=>d.id);if(ids.length)p.set('ly',ids.join(','))};
 const want=new Set(String((LZ.H0&&LZ.H0.ly)||'').split(',').filter(Boolean));

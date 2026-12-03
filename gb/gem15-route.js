@@ -17,7 +17,7 @@ const sets = j => { const s = {}; if (j) for (const z in j) if (Array.isArray(j[
 function load() {
   if (idx) return Promise.resolve(idx);
   if (!idxP && Date.now() - idxT > 30000) { idxT = Date.now();
-    const gj = p => fetch(new URL(p, self.registration.scope)).then(r => r.ok ? r.json() : null);
+    const gj = p => fetchT(new URL(p, self.registration.scope), null, T_FILE).then(r => r.ok ? r.json() : null);
     idxP = Promise.all([gj('gem15/index.json'), gj('gem15/ie/index.json').catch(() => null)]).then(([j, k]) => {
       if (!j) return null; const s = sets(j), e = sets(k); for (const z in e) { if (!s[z]) s[z] = new Set(); for (const t of e[z]) s[z].add(t) }
       s.ie = e; idx = s; return s })
@@ -35,7 +35,7 @@ function load() {
 let MK = null, mkP = null; const tcls = new Map();
 function mask() {
   if (MK) return Promise.resolve(MK);
-  if (!mkP) mkP = fetch(new URL('gem15/mask-v2.json', self.registration.scope)).then(r => r.ok ? r.json() : null).then(j => {
+  if (!mkP) mkP = fetchT(new URL('gem15/mask-v2.json', self.registration.scope), null, T_FILE).then(r => r.ok ? r.json() : null).then(j => {
     if (!j) { mkP = null; return null } const rl = rows => { const a = new Uint8Array(j.nr * j.nc);
       (rows || []).forEach((r, i) => { for (let k = 0; k < r.length; k += 2) a.fill(1, i * j.nc + r[k], i * j.nc + r[k + 1]) }); return a };
     MK = { a: rl(j.rows), ie: rl(j.ie), nr: j.nr, nc: j.nc, lat1: j.lat1, lng0: j.lng0, dlat: j.dlat, dlng: j.dlng }; return MK }).catch(() => { mkP = null; return null });
@@ -77,7 +77,7 @@ async function get(z, x, y) {
   const p = (async () => {
     const ie = idx && idx.ie && idx.ie[z] && idx.ie[z].has(x + '_' + y), u = new URL(`gem15/${ie ? 'ie/' : ''}${z}/${x}/${y}.webp`, self.registration.scope).href, c = await caches.open(C);
     let r = await c.match(u);
-    if (!r) { r = await fetch(u); if (!r.ok) return null; await c.put(u, r.clone());
+    if (!r) { r = await fetchT(u, null, T_FILE); if (!r.ok) return null; await c.put(u, r.clone());
       if (Math.random() < 0.02) { const ks = await c.keys(); if (ks.length > 4000) for (const q of ks.slice(0, ks.length - 4000)) await c.delete(q) } }
     return rgba(await r.blob());
   })().catch(() => { mem.delete(k); return null });

@@ -26,7 +26,7 @@ function tmInv(E,N){const {a,b}=AIRY,e2=1-b*b/(a*a);let f=LAT0,M=0;do{f=(N-N0-M)
   const VII=tf/(2*rho*nu),VIII=tf/(24*rho*nu**3)*(5+3*tf*tf+eta2-9*tf*tf*eta2),IX=tf/(720*rho*nu**5)*(61+90*tf*tf+45*tf**4),X=1/(cf*nu),XI=1/(cf*6*nu**3)*(nu/rho+2*tf*tf),XII=1/(cf*120*nu**5)*(5+28*tf*tf+24*tf**4),XIIA=1/(cf*5040*nu**7)*(61+662*tf*tf+1320*tf**4+720*tf**6);
   const dE=E-E0;return [(f-VII*dE*dE+VIII*dE**4-IX*dE**6)/D2R,(LNG0+X*dE-XI*dE**3+XII*dE**5-XIIA*dE**7)/D2R]}
 const ogDec=g=>{if(g&&g.enc==='cm-delta')for(const k of['de','dn']){let v=0;g[k]=g[k].map(d=>(v+=d)/100)}return g};   // see build_site.mjs
-let OG=null;fetch(LZ.LC.osgbGrid||'data/ostn_grid.json').then(r=>r.ok?r.json():null).then(g=>{OG=ogDec(g);g=OG;if(g&&g.test){const t=g.test[0],en=ll2en(t[0],t[1]);LZ.osgbCheck=[en[0]-t[2],en[1]-t[3]]}}).catch(()=>{});
+let OG=null;fetchT(LZ.LC.osgbGrid||'data/ostn_grid.json',null,30000).then(r=>r.ok?r.json():null).then(g=>{OG=ogDec(g);g=OG;if(g&&g.test){const t=g.test[0],en=ll2en(t[0],t[1]);LZ.osgbCheck=[en[0]-t[2],en[1]-t[3]]}}).catch(()=>{});
 function corr(lat,lng){if(!OG)return [0,0];const fy=(lat-OG.lat0)/OG.step,fx=(lng-OG.lng0)/OG.step;if(fy<0||fx<0||fy>OG.nlat-1||fx>OG.nlng-1)return [0,0];
   const i=Math.min(OG.nlat-2,Math.floor(fy)),j=Math.min(OG.nlng-2,Math.floor(fx)),ty=fy-i,tx=fx-j,k=i*OG.nlng+j,bl=a=>(a[k]*(1-tx)+a[k+1]*tx)*(1-ty)+(a[k+OG.nlng]*(1-tx)+a[k+OG.nlng+1]*tx)*ty;return [bl(OG.de),bl(OG.dn)]}
 function ll2en(lat,lng){const c=helm(toCart(lat,lng,WGS),H_FWD,1),[la,lo]=fromCart(c[0],c[1],c[2],AIRY),[E,N]=tmFwd(la,lo),d=corr(lat,lng);return [E+d[0],N+d[1]]}
@@ -96,12 +96,12 @@ async function doGoto(q){q=q.trim();if(!q)return;gores.innerHTML='';
   const ll=parseLatLng(q);if(ll){let [a,b]=ll;if(!ll[2]&&Math.abs(a)<=10&&b>=49&&b<=61){[a,b]=[b,a]}if(Math.abs(a)<=90&&Math.abs(b)<=180){goto(a,b,17,a.toFixed(5)+', '+b.toFixed(5));return}}
   const pc=q.toUpperCase().replace(/\s+/g,'');
   const ISL=FBK&&/^(IM|JE|GY)\d/.test(pc),pcFmt=pc.length>4?pc.slice(0,-3)+' '+pc.slice(-3):pc;
-  if(/^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(pc)){try{const r=await fetch('/api/postcode?pc='+encodeURIComponent(pc));const j=await r.json();
+  if(/^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(pc)){try{const r=await fetchT('/api/postcode?pc='+encodeURIComponent(pc),null,10000);const j=await r.json();
       if(j.status===200&&j.result&&j.result.latitude!=null){goto(j.result.latitude,j.result.longitude,16,j.result.postcode+' (postcode centroid)');return}
       if(ISL){const f=await islandPostcode(pcFmt);if(f){goto(f.lat,f.lng,17,pcFmt+' (OpenStreetMap)');return}showRes([{err:FBK.pcNone.replace('{pc}',pcFmt)}]);return}
       showRes([{err:'Postcode not found'}]);return}catch(e){showRes([{err:'Postcode lookup failed'}]);return}}
   if(ISL&&/^[A-Z]{1,2}\d[A-Z\d]?$/.test(pc)&&FBK.pcDistrict){showRes([{err:FBK.pcDistrict.replace('{pc}',pc)}]);return}
-  if(/^[A-Z]{1,2}\d[A-Z\d]?$/.test(pc)){try{const r=await fetch('/api/postcode?outcode='+encodeURIComponent(pc));const j=await r.json();if(j.status===200&&j.result){goto(j.result.latitude,j.result.longitude,13,j.result.outcode+' (postcode district)');return}}catch(e){}}
+  if(/^[A-Z]{1,2}\d[A-Z\d]?$/.test(pc)){try{const r=await fetchT('/api/postcode?outcode='+encodeURIComponent(pc),null,10000);const j=await r.json();if(j.status===200&&j.result){goto(j.result.latitude,j.result.longitude,13,j.result.outcode+' (postcode district)');return}}catch(e){}}
   // place name: Nominatim, UK-only, biased to the configured viewbox; at most one request per 1.1 s, submit-only (no autocomplete), cached
   let pre=[];{const nq=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim(),qq=nq(q),P=window.__placeNames||[];
    const hit=P.filter(f=>{const p=f.properties;return [p.cy,p.en,p.alt].some(v=>v&&nq(v)===qq)});
@@ -117,7 +117,7 @@ async function doGoto(q){q=q.trim();if(!q)return;gores.innerHTML='';
   const wait=lastNom+1100-Date.now();if(wait>0&&!hits.length){showRes([{err:'Searching…'}]);await new Promise(r=>setTimeout(r,wait))}else if(wait>0)await new Promise(r=>setTimeout(r,wait));
   lastNom=Date.now();if(!hits.length)showRes([{err:'Searching…'}]);
   try{const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes='+((LZ.LC.geocoder||{}).countrycodes||'gb')+'&accept-language=en&viewbox='+encodeURIComponent((LZ.LC.geocoder||{}).viewbox||'')+'&bounded=0&q='+encodeURIComponent(q);
-    const r=await fetch(u,{headers:{'Accept':'application/json'}});const j=await r.json();
+    const r=await fetchT(u,{headers:{'Accept':'application/json'}},10000);const j=await r.json();
     let items=j.map(x=>({lat:+x.lat,lng:+x.lon,label:x.display_name,z:x.type==='house'?18:(x.place_rank>=20?16:13),house:x.category==='building'||x.type==='house'}));
     items.sort((a,b)=>(a.house===b.house?0:a.house?1:-1));
     // near misses: only when nothing but single buildings matched (e.g. 'Barnstable' finds two houses of that name), ask a fuzzy geocoder
@@ -128,7 +128,7 @@ async function doGoto(q){q=q.trim();if(!q)return;gores.innerHTML='';
   catch(e){if(hits.length)showRes(hits);else showRes([{err:'Place search failed (Nominatim)'}])}}
 // Isle of Man and Channel Islands postcodes: postcodes.io has no coordinates for them, so ask Nominatim (OpenStreetMap) for the exact postcode
 async function islandPostcode(pc){const wait=lastNom+1100-Date.now();if(wait>0)await new Promise(r=>setTimeout(r,wait));lastNom=Date.now();
-  try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=3&countrycodes=im,je,gg&q='+encodeURIComponent(pc),{headers:{'Accept':'application/json'}});const j=await r.json();
+  try{const r=await fetchT('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=3&countrycodes=im,je,gg&q='+encodeURIComponent(pc),{headers:{'Accept':'application/json'}},10000);const j=await r.json();
     const k=pc.replace(/\s+/g,'').toUpperCase(),x=(j||[]).find(x=>x.type==='postcode'&&String(x.display_name||'').replace(/\s+/g,'').toUpperCase().startsWith(k));return x?{lat:+x.lat,lng:+x.lon}:null}catch(e){return null}}
 // 'Did you mean': Photon (OpenStreetMap, typo-tolerant) within Great Britain; keep the 1-2 names closest to what was typed
 function lev(a,b){const m=a.length,n=b.length,d=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){let p=d[0];d[0]=i;for(let j=1;j<=n;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return d[n]}
@@ -141,7 +141,7 @@ async function nearMiss(q){try{const norm=t=>t.toLowerCase().replace(/[^a-z0-9 ]
   return out}catch(e){return []}}
 let localPlaces=null,localP=null;
 function loadLocalPlaces(){const url=LZ.LC.localSearch;if(!url&&!LZ.LC.townSearch)return Promise.resolve([]);
-  if(!localP)localP=Promise.all([url?fetch(url).then(r=>r.ok?r.json():[]).catch(()=>[]):[],LZ.LC.townSearch?fetch(LZ.LC.townSearch).then(r=>r.ok?r.json():[]).catch(()=>[]):[]])
+  if(!localP)localP=Promise.all([url?fetchT(url,null,30000).then(r=>r.ok?r.json():[]).catch(()=>[]):[],LZ.LC.townSearch?fetchT(LZ.LC.townSearch,null,30000).then(r=>r.ok?r.json():[]).catch(()=>[]):[]])
     .then(([a,t])=>{localPlaces=a||[];localTowns=(t||[]).map(tprep);return localPlaces});if(IEC&&IEC.towns&&inIE(map.getCenter()))loadIeTowns();return localP}
 function tprep(o){const v=[o[0]].concat(o[6]?[o[6]]:[]);o.n=[...new Set(v.concat(...v.map(x=>x.includes('/')?x.split('/'):[])).map(tnorm).filter(Boolean))];return o}
 // Ireland (live TEST): towns, villages, hamlets and islands of the island of Ireland from OpenStreetMap (ODbL), English name first, in their
@@ -230,8 +230,8 @@ $('gps').onclick=useMyLocation;if($('myloc'))$('myloc').onclick=useMyLocation;LZ
 // ===================== What is it? =====================
 // ---- 'What is it?' layers: 5 km OSGB chunks, loaded only around the click ----
 const LCF=LZ.LC.layers;let IDX=null,idxP=null;const chunkP=new Map();
-function loadIndex(){if(!idxP)idxP=fetch(LCF.index).then(r=>r.ok?r.json():null).then(j=>{IDX=j;if(j)for(const k in j.layers)j.layers[k]=new Set(j.layers[k]);return j}).catch(()=>null);return idxP}
-function loadChunk(layer,key){const id=layer+'/'+key;if(!chunkP.has(id))chunkP.set(id,fetch(LCF.url.replace('{layer}',layer).replace('{key}',key)).then(r=>r.ok?r.json():(r.status>=500&&(LZ.recErr=r.status),null)).then(j=>{if(!j){chunkP.delete(id);return null}   // not remembered, so a later click retries
+function loadIndex(){if(!idxP)idxP=fetchT(LCF.index,null,30000).then(r=>r.ok?r.json():null).then(j=>{IDX=j;if(j)for(const k in j.layers)j.layers[k]=new Set(j.layers[k]);return j}).catch(()=>null);return idxP}
+function loadChunk(layer,key){const id=layer+'/'+key;if(!chunkP.has(id))chunkP.set(id,fetchT(LCF.url.replace('{layer}',layer).replace('{key}',key),null,30000).then(r=>r.ok?r.json():(r.status>=500&&(LZ.recErr=r.status),null)).then(j=>{if(!j){chunkP.delete(id);return null}   // not remembered, so a later click retries
     if(j.missing&&j.missing.length){LZ.recMissing=[...new Set([...(LZ.recMissing||[]),...j.missing])];chunkP.delete(id)}   // one source down: show the rest, retry next time
     if(j.f)prep(j.f);if(j.L){const o={};for(const k in j.L)o[k]=prep(j.L[k].map(g=>({g})));j.L=o}return j}).catch(()=>{chunkP.delete(id);return null}));return chunkP.get(id)}
 // Live Coflein (RCAHMW National Monuments Record of Wales) lookup, as in the England & Wales lens's live-sw.js: queried from
@@ -508,14 +508,14 @@ function loadPhotos(el,lat,lng){if(!el)return;el.replaceChildren();const wait=do
     const g=document.createElement('a');g.href='https://www.geograph.org.uk/';g.target='_blank';g.rel='noopener noreferrer';g.textContent='Geograph';
     cred.appendChild(g);cred.appendChild(document.createTextNode('. Click a photo for the full credit.'));el.appendChild(cred)};
   if(photoCache.has(key)){show(photoCache.get(key));return}
-  fetch(((window.LENS_CONFIG&&LENS_CONFIG.geographApi)||'api/geograph')+'?lat='+encodeURIComponent(lat)+'&lng='+encodeURIComponent(lng)).then(r=>{const ct=r.headers.get('content-type')||'';if(!r.ok||ct.indexOf('json')<0)return {photos:[],reason:r.status===404?'off':'fail'};return r.json()}).catch(()=>({photos:[],reason:'fail'}))
+  fetchT(((window.LENS_CONFIG&&LENS_CONFIG.geographApi)||'api/geograph')+'?lat='+encodeURIComponent(lat)+'&lng='+encodeURIComponent(lng),null,15000).then(r=>{const ct=r.headers.get('content-type')||'';if(!r.ok||ct.indexOf('json')<0)return {photos:[],reason:r.status===404?'off':'fail'};return r.json()}).catch(()=>({photos:[],reason:'fail'}))
     .then(data=>{photoCache.set(key,data);show(data)})}
 // (10 Nov 2026) the press-and-hold / right-click place pop-up (grid ref and Geograph photos) was removed at Tim's request; What's here? (W) is unchanged.
 const CTX_NAMES={building:'a building',wood:'woodland',water:'mapped water',stream:'a stream/drain',road:'a road',track:'a track/path',fieldedge:'a field edge',settled:'a settlement/farmyard',rail:'railway',embankment:'a mapped embankment'};
 async function whatIs(ll){const seq=++wiSeq;if(wiMk)map.removeLayer(wiMk);wiMk=L.circleMarker(ll,{radius:6,color:'#facc15',weight:3,fill:false,interactive:false}).addTo(map);
   const [E,N]=ll2en(ll.lat,ll.lng);const IEH=inIE(ll),gr0=IEH?ieGrid(ll).ig:gridRef(E,N);card.style.display='block';card.innerHTML='<div class="hd"><span class="x" title="close">&times;</span><b>'+esc(TN)+'</b><br><small>'+esc(gr0)+' &middot; '+ll.lat.toFixed(5)+', '+ll.lng.toFixed(5)+'</small><br>'+lookLink('',gr0)+'</div><div class="bd"><div class="photostrip"></div>Looking at the LiDAR and records…</div>';
   card.querySelector('.x').onclick=closeCard;placeCard();loadPhotos(card.querySelector('.photostrip'),ll.lat,ll.lng);
-  const HA=LZ.LC.herApi;const herP=HA&&!IEH?fetch(HA.url+'?e='+Math.round(E)+'&n='+Math.round(N),{credentials:'same-origin'}).then(r=>r.ok?r.json():{r:[],err:r.status}).catch(()=>({r:[],err:1})):Promise.resolve(null);
+  const HA=LZ.LC.herApi;const herP=HA&&!IEH?fetchT(HA.url+'?e='+Math.round(E)+'&n='+Math.round(N),{credentials:'same-origin'},15000).then(r=>r.ok?r.json():{r:[],err:r.status}).catch(()=>({r:[],err:1})):Promise.resolve(null);
   LZ.recErr=0;LZ.recMissing=null;const both=Promise.all([IEH?ieNear(E,N,180):fbRegion(ll)?Promise.resolve({recs:[],ctx:{}}):dataNear(E,N,180),herP]);const W=await dtmWindow(ll,100);if(seq!==wiSeq)return;
   // records can take seconds (live Historic England queries): show the LiDAR measurements at once, then fill the records in
   const early=await Promise.race([both,new Promise(r=>setTimeout(()=>r(null),400))]);if(seq!==wiSeq)return;
@@ -583,7 +583,7 @@ async function loadCanmore(el,E,N){if(!el||!LZ.LC.canmore||(LZ.country&&LZ.LC.co
   const q=new URLSearchParams({geometry:Math.round(E-r)+','+Math.round(N-r)+','+Math.round(E+r)+','+Math.round(N+r),geometryType:'esriGeometryEnvelope',inSR:'27700',spatialRel:'esriSpatialRelIntersects',
     outFields:'CANMOREID,NMRSNAME,SITETYPE,URL,XCOORD,YCOORD',returnGeometry:'false',f:'json'});
   const up=C.url+'/query?'+q,via=LZ.LC.recordCache?LZ.LC.recordCache+'?u='+encodeURIComponent(up):up;
-  try{const res=await fetch(via);if(!res.ok)throw new Error('HTTP '+res.status);const j=await res.json();if(j.error)throw new Error(j.error.message||j.error);
+  try{const res=await fetchT(via,null,15000);if(!res.ok)throw new Error('HTTP '+res.status);const j=await res.json();if(j.error)throw new Error(j.error.message||j.error);
     const fs=(j.features||[]).map(f=>f.attributes).map(a=>({a,d:Math.hypot(a.XCOORD-E,a.YCOORD-N)})).filter(x=>x.d<=r).sort((x,y)=>x.d-y.d);
     const tc=t=>String(t||'').toLowerCase().replace(/\b([a-z])/g,m=>m.toUpperCase());
     let h='<b>Canmore records within '+r+' m</b> <span class="m" style="font-size:11px">(HES, OGL)</span>';
