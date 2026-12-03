@@ -76,7 +76,7 @@ async function geograph(req, env, u, ctx) {
   q.searchParams.set('key', env.GEOGRAPH_KEY); q.searchParams.set('format', 'JSON');
   q.searchParams.set('location', lat.toFixed(5) + ',' + lng.toFixed(5)); q.searchParams.set('distance', '1'); q.searchParams.set('perpage', '6');
   let body;
-  try { const up = await fetch(q, { headers: { 'Accept': 'application/json', 'User-Agent': 'lidar-lens nearby-photos' } });
+  try { const up = await fetch(q, { headers: { 'Accept': 'application/json', 'User-Agent': 'lidar-lens nearby-photos' }, signal: AbortSignal.timeout(8000) });
     if (!up.ok) return reply({ photos: [], reason: 'upstream' }); body = await up.json() }
   catch (e) { return reply({ photos: [], reason: 'upstream' }) }
   const raw = body.items || body.item || (body.channel && (body.channel.item || body.channel.items)) || (Array.isArray(body) ? body : []);
@@ -154,8 +154,8 @@ async function getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1) {
   }
   const url = EA + `&subset=E(${x0},${x1})&subset=N(${y0},${y1})` + (r > 1 ? `&SCALEFACTOR=${1 / r}` : '') + '&client=' + encodeURIComponent(env.CLIENT_ID || 'lidar-lens-england');
   let up;
-  try { up = await fetch(url, { headers: { 'User-Agent': 'LiDAR-Lens-England-relay (+https://github.com/TimDaw37/lidar-lens)' }, cf: { cacheTtl: 0 } }) }
-  catch (e) { return { res: errR(502, 'EA unreachable') } }
+  try { up = await fetch(url, { headers: { 'User-Agent': 'LiDAR-Lens-England-relay (+https://github.com/TimDaw37/lidar-lens)' }, cf: { cacheTtl: 0 }, signal: AbortSignal.timeout(15000) }) }
+  catch (e) { return { res: errR(e && e.name === 'TimeoutError' ? 504 : 502, e && e.name === 'TimeoutError' ? 'EA did not answer in 15 s' : 'EA unreachable') } }   // 15 s: under the browser's 25 s, so the browser can still try the EA directly
   if (up.status === 429 || up.status === 503) return { res: errR(up.status, 'EA busy', { 'Retry-After': up.headers.get('Retry-After') || '5', 'X-Upstream': String(up.status) }) };
   if (!up.ok) return { res: errR(502, 'EA ' + up.status, { 'X-Upstream': String(up.status) }) };
   const buf = await up.arrayBuffer(), b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));

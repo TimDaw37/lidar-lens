@@ -20,7 +20,7 @@ const inner = typeof GEM !== 'undefined' ? GEM.route : route;
 function jload(path) { let v = null, p = null, t = 0;
   return () => { if (v) return Promise.resolve(v);
     if (!p && Date.now() - t > 30000) { t = Date.now();
-      p = fetch(new URL(path, self.registration.scope)).then(r => r.ok ? r.json() : null).then(j => {
+      p = fetchT(new URL(path, self.registration.scope), null, T_FILE).then(r => r.ok ? r.json() : null).then(j => {
         if (!j) return null; const s = {}; for (const z in j) if (Array.isArray(j[z])) s[z] = new Set(j[z]); else if (typeof j[z] === 'number') s[z] = j[z]; v = s; return s })
         .catch(() => null).finally(() => { p = null }) }
     return p || Promise.resolve(null) } }
@@ -28,7 +28,7 @@ const sIdx = jload('seabed/index.json'), mIdx = jload('seabed/mb/index.json');
 let cmV = null, cmP = null, cmT = 0;   // coastline mask index: {b10: Set, m: {z: Set}, l: {z: Set}, top, maxz}
 function cIdx() { if (cmV) return Promise.resolve(cmV);
   if (!cmP && Date.now() - cmT > 30000) { cmT = Date.now();
-    cmP = fetch(new URL('coastmask3/index.json', self.registration.scope)).then(r => r.ok ? r.json() : null).then(j => { if (!j) return null;
+    cmP = fetchT(new URL('coastmask3/index.json', self.registration.scope), null, T_FILE).then(r => r.ok ? r.json() : null).then(j => { if (!j) return null;
       const S = a => new Set(a || []), o = { b10: S(j.b10), m: {}, l: {}, top: j.top || 5, maxz: j.maxz || 14 };
       for (const z in j.m) o.m[z] = S(j.m[z]); for (const z in j.l) o.l[z] = S(j.l[z]); cmV = o; return o }).catch(() => null).finally(() => { cmP = null }) }
   return cmP || Promise.resolve(null) }
@@ -43,7 +43,7 @@ function coastClass(C, z, x, y) {
 const cmem = new Map();   // decoded mask tiles: zoom 5-10 single 256 px tiles, zoom 11-14 one 2048 px pack per zoom 11 tile (gb/pack_coastmask.py)
 function cget(z, x, y, n) { const k = z + '/' + x + '/' + y; if (cmem.has(k)) return cmem.get(k);
   const p = (async () => { const u = new URL(`coastmask3/${z}/${x}/${y}.png`, self.registration.scope).href, c = await caches.open(CM);
-    let r = await c.match(u); if (!r) { r = await fetch(u); if (!r.ok) return null; await c.put(u, r.clone()) }
+    let r = await c.match(u); if (!r) { r = await fetchT(u, null, T_FILE); if (!r.ok) return null; await c.put(u, r.clone()) }
     const bm = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     const cv = new OffscreenCanvas(n, n), g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(bm, 0, 0); if (bm.close) bm.close();
     const d = g.getImageData(0, 0, n, n).data, m = new Uint8Array(n * n); for (let i = 0; i < n * n; i++) m[i] = d[i * 4]; return m })().catch(() => { cmem.delete(k); return null });
@@ -79,7 +79,7 @@ function get(dir, z, x, y) {
   const p = (async () => {
     const u = new URL(`${dir}${z}/${x}/${y}.webp`, self.registration.scope).href, c = await caches.open(C);
     let r = await c.match(u);
-    if (!r) { r = await fetch(u); if (!r.ok) return null; await c.put(u, r.clone());
+    if (!r) { r = await fetchT(u, null, T_FILE); if (!r.ok) return null; await c.put(u, r.clone());
       if (Math.random() < 0.02) { const ks = await c.keys(); if (ks.length > 4000) for (const q of ks.slice(0, ks.length - 4000)) await c.delete(q) } }
     return rgba(await r.blob());
   })().catch(() => { mem.delete(k); return null });

@@ -73,7 +73,7 @@ async function geographNearby(env, url) {
   q.searchParams.set("distance", "1");
   q.searchParams.set("perpage", "6");
   let upstream;
-  try { upstream = await fetch(q, { headers: { "Accept": "application/json", "User-Agent": "lidar-lens nearby-photos" } }); }
+  try { upstream = await fetch(q, { headers: { "Accept": "application/json", "User-Agent": "lidar-lens nearby-photos" }, signal: AbortSignal.timeout(8000) }); }
   catch (e) { return { photos: [], reason: "upstream" }; }
   if (!upstream.ok) return { photos: [], reason: "upstream" };
   let body; try { body = await upstream.json(); } catch (e) { return { photos: [], reason: "upstream" }; }
@@ -204,7 +204,7 @@ async function tcInit(env) {
     const idx = await io.json(); idx.has = new Set(idx.chunks);
     const pfx = io.key.replace(/index\.json$/, "");
     scotInit({ idx, base: idx.base,
-      range: async (u, a, n) => { for (let t = 0; ; t++) { const r = await fetch(u, { headers: { Range: `bytes=${a}-${a + n - 1}` }, cf: { cacheTtl: 2592000, cacheEverything: true } });
+      range: async (u, a, n) => { for (let t = 0; ; t++) { let r = null; try { r = await fetch(u, { headers: { Range: `bytes=${a}-${a + n - 1}` }, cf: { cacheTtl: 2592000, cacheEverything: true }, signal: AbortSignal.timeout(20000) }) } catch (e) { if (t >= 2) throw e; continue }
           if (r.status === 206 || r.status === 200) return new Uint8Array(await r.arrayBuffer()); if (t >= 2) throw new Error("SRSP " + r.status) } },
       inflate: async u8 => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer()),
       getChunk: async k => { const c = await env.LENS_BUCKET.get(pfx + "chunks/" + k + ".json"); return c ? c.json() : null } });

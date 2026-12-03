@@ -10,7 +10,7 @@ const UA = { 'User-Agent': 'LiDAR-Lens-relay (+https://github.com/TimDaw37/lidar
 async function range(a, n) {
   for (let t = 0; ; t++) {
     let r = null;
-    try { r = await fetch(WALES_COG, { headers: { ...UA, Range: `bytes=${a}-${a + n - 1}` } }) } catch (e) { if (t >= 2) throw e }
+    try { r = await fetch(WALES_COG, { headers: { ...UA, Range: `bytes=${a}-${a + n - 1}` }, signal: AbortSignal.timeout(10000) }) } catch (e) { if (t >= 2) throw e }
     if (r && (r.status === 206 || r.status === 200)) return new Uint8Array(await r.arrayBuffer());
     if (r && (r.status < 500 || t >= 2)) { const e = new Error('COG ' + r.status); e.status = r.status; throw e }
     await new Promise(res => setTimeout(res, t ? 1000 : 300));

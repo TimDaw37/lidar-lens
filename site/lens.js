@@ -171,7 +171,7 @@ const titleCtl=L.control({position:'topleft'});titleCtl.onAdd=()=>{const d=$('ti
 L.control.zoom({position:'topleft'}).addTo(map);
 const layersCtl=LC.tidyUI?null:L.control.layers(baseLayers,{},{position:'topleft'}).addTo(map);   // tidyUI: the background choice lives in the panel only (ui.js)   // ui.js adds the historic OS maps to it
 map.on('baselayerchange',e=>{S.base=e.layer._lensId;saveHash()});
-window.__outlineP=LC.outline?fetch(LC.outline).then(r=>r.json()):null;if(LC.outline){window.__outlineP.then(g=>L.geoJSON(g,{style:{color:'#fff',weight:1.5,dashArray:'4 4',fill:false},interactive:false}).addTo(map)).catch(()=>{})}else L.rectangle(CFG.bounds,{color:'#fff',weight:1,dashArray:'4 4',fill:false,interactive:false}).addTo(map);
+window.__outlineP=LC.outline?fetchT(LC.outline,null,30000).then(r=>r.json()):null;if(LC.outline){window.__outlineP.then(g=>L.geoJSON(g,{style:{color:'#fff',weight:1.5,dashArray:'4 4',fill:false},interactive:false}).addTo(map)).catch(()=>{})}else L.rectangle(CFG.bounds,{color:'#fff',weight:1,dashArray:'4 4',fill:false,interactive:false}).addTo(map);
 // Links to sibling Lenses (config: links:[{text,href}], linksNote), under the title
 if(LC.links&&LC.links.length){const tb=$('titlebox'),sub=tb&&tb.querySelector('.sub'),d=document.createElement('div');d.className='xlinks';
   if(LC.linksNote){const n=document.createElement('span');n.className='xn';n.textContent=LC.linksNote+' ';d.appendChild(n)}
@@ -189,11 +189,11 @@ let smAb=null,smHave=null;function smLoad(){if(!S.sm||!smLayer)return;const z=ma
   const v=map.getBounds();if(smHave&&smHave.contains(v))return;const p=v.pad(0.3);if(smAb)smAb.abort();smAb=new AbortController();const ac=smAb;
   const q=new URLSearchParams({where:'1=1',geometry:[p.getWest(),p.getSouth(),p.getEast(),p.getNorth()].join(','),geometryType:'esriGeometryEnvelope',inSR:'4326',outSR:'4326',
     spatialRel:'esriSpatialRelIntersects',outFields:LC.smLive.fields||'DES_REF,DES_TITLE,LINK',returnGeometry:'true',f:'geojson',maxAllowableOffset:String(Math.max(1e-5,40/Math.pow(2,z)))});
-  fetch(LC.smLive.url+'/query?'+q,{signal:ac.signal}).then(r=>r.json()).then(g=>{if(ac.signal.aborted)return;smLayer.clearLayers();
+  fetchT(LC.smLive.url+'/query?'+q,{signal:ac.signal},15000).then(r=>r.json()).then(g=>{if(ac.signal.aborted)return;smLayer.clearLayers();
     (g.features||[]).forEach(f=>{const pr=f.properties||{};f.properties={Name:pr.DES_TITLE||'',ListEntry:pr.DES_REF||'',hyperlink:/^https?:\/\//.test(pr.LINK||'')?pr.LINK:''}});smLayer.addData(g);smHave=p}).catch(()=>{})}
 function setSM(on){if(LC.smLive){if(!smLayer){smLayer=L.geoJSON(null,{style:{color:'#ef4444',weight:2,fill:false},onEachFeature:(f,l)=>l.bindPopup('<b>'+esc(f.properties.Name)+'</b><br>'+esc(f.properties.ListEntry)+(f.properties.hyperlink?'<br><a href="'+f.properties.hyperlink+'" target="_blank" rel="noopener noreferrer">'+(LC.smLinkLabel||'Record')+'</a>':''))});map.on('moveend',smLoad)}
   if(on){smLayer.addTo(map);smLoad()}else map.removeLayer(smLayer);return}
-  if(on&&!smLayer){fetch(LC.scheduledOverlay||'scheduled_monuments.geojson').then(r=>r.json()).then(g=>{smLayer=L.geoJSON(g,{style:{color:'#ef4444',weight:2,fill:false},onEachFeature:(f,l)=>l.bindPopup('<b>'+(f.properties.Name||'')+'</b><br>List entry '+(f.properties.ListEntry||'')+(f.properties.hyperlink?'<br><a href="'+f.properties.hyperlink+'" target="_blank" rel="noopener noreferrer">'+(LC.smLinkLabel||'NHLE entry')+'</a>':''))});if(S.sm)smLayer.addTo(map)})}
+  if(on&&!smLayer){fetchT(LC.scheduledOverlay||'scheduled_monuments.geojson',null,30000).then(r=>r.json()).then(g=>{smLayer=L.geoJSON(g,{style:{color:'#ef4444',weight:2,fill:false},onEachFeature:(f,l)=>l.bindPopup('<b>'+(f.properties.Name||'')+'</b><br>List entry '+(f.properties.ListEntry||'')+(f.properties.hyperlink?'<br><a href="'+f.properties.hyperlink+'" target="_blank" rel="noopener noreferrer">'+(LC.smLinkLabel||'NHLE entry')+'</a>':''))});if(S.sm)smLayer.addTo(map)})}
   else if(smLayer){on?smLayer.addTo(map):map.removeLayer(smLayer)}}
 // optional place-name labels (LC.placeNames: GeoJSON points with properties.n = label, te = type); settlements from z12, other names from z14
 if(LC.placeNames){const pnG=L.layerGroup().addTo(map);let pnF=[];
@@ -201,7 +201,7 @@ if(LC.placeNames){const pnG=L.layerGroup().addTo(map);let pnF=[];
     for(const f of pnF){const p=f.properties,c=f.geometry.coordinates;if(p.te!=='Settlement'&&z<14)continue;if(!b.contains([c[1],c[0]]))continue;
       L.marker([c[1],c[0]],{interactive:false,keyboard:false,icon:L.divIcon({className:'pn'+(p.te==='Settlement'?' pns':''),html:'<span></span>',iconSize:[6,6]})})
        .bindTooltip(p.n.replace(/&/g,'&amp;').replace(/</g,'&lt;'),{permanent:true,direction:'right',offset:[4,0],className:'pnl'}).addTo(pnG)}};
-  fetch(LC.placeNames).then(r=>r.json()).then(g=>{pnF=g.features;window.__placeNames=pnF;pnDraw()}).catch(()=>{});map.on('zoomend moveend',pnDraw)}
+  fetchT(LC.placeNames,null,30000).then(r=>r.json()).then(g=>{pnF=g.features;window.__placeNames=pnF;pnDraw()}).catch(()=>{});map.on('zoomend moveend',pnDraw)}
 // ---------- lens element ----------
 const lensEl=$('lens'), cv=$('gl');
 function mapSize(){const s=map.getSize();return [s.x,s.y]}
@@ -425,7 +425,7 @@ function canvasFromRgba(rgba,w,h){const c=document.createElement('canvas');c.wid
   const data=rgba instanceof Uint8ClampedArray?rgba:new Uint8ClampedArray(rgba);
   g.putImageData(new ImageData(data,w,h),0,0);c.rgba=data;c.h=heightsFromRgba(data);c.tw=w;c.th=h;return c}
 async function loadTileCanvas(url){
-  const r=await fetch(url);if(!r.ok)throw new Error('tile '+r.status);
+  const r=await fetchT(url,null,90000);if(!r.ok)throw new Error('tile '+r.status);
   const buf=await r.arrayBuffer();
   try{const d=decodePngRgba(buf);return canvasFromRgba(d.rgba,d.w,d.h)}
   catch(err){

@@ -11,6 +11,16 @@
    Everything fetched is kept in the browser's Cache Storage, so a place seen once comes back instantly.
    Be kind to the sources: blocks are shared between tiles, requests are de-duplicated and at most 4 run at once. */
 'use strict';
+// Every request leaving the worker has a time limit, so one slow or dead source cannot hold one of the four queue slots (or a
+// tile) for ever. A block the relay does not send in time goes straight to the EA (no second relay try); other failures as before.
+const T_BLOCK = 25000, T_REC = 15000, T_FILE = 30000;   // LiDAR block (relay or EA, 0.1-1 MB); one record query; a static file
+function fetchT(input, init, ms) {
+  init = init || {};
+  const s = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(ms)
+    : (typeof AbortController !== 'undefined' ? (() => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal })() : null);
+  return fetch(input, s && !init.signal ? Object.assign({}, init, { signal: s }) : init);
+}
+const timedOut = e => !!e && (e.name === 'TimeoutError' || e.name === 'AbortError');
 const VER = 'v6';   // v2: drops v1 'What's here?' cells cached from a failed query; v3: 512 px blocks, size-capped caches; v4: blocks via the relay; v5: zeros are no data (drops black tiles made outside England); v6: Wales (drops LiDAR tiles and record cells made without it)
 const BLOCKS = 'lens-live-blocks-' + VER, TILES = 'lens-live-tiles-' + VER, RECS = 'lens-live-recs-' + VER;
 const MINZ = 13, MAXZ = 17;          // tiles below MINZ are not made (the EA hillshade map shows instead)
@@ -52,7 +62,7 @@ const ASSETS = 'lens-assets';
 async function asset(req) {
   const c = await caches.open(ASSETS), hit = await c.match(req, { ignoreSearch: true });
   if (hit) return hit;
-  const r = await fetch(req);
+  const r = await fetchT(req, null, T_FILE);
   if (r.ok && r.type === 'basic') { const k = await c.keys(); if (k.length > 40) for (const x of k.slice(0, k.length - 40)) await c.delete(x); await c.put(req, r.clone()) }
   return r;
 }
@@ -82,7 +92,7 @@ function tmFwd(lat, lng) { const { a, b } = AIRY, f = lat * D2R, l = lng * D2R, 
   const I = M + N0, II = nu / 2 * sf * cf, III = nu / 24 * sf * cf ** 3 * (5 - tf * tf + 9 * eta2), IIIA = nu / 720 * sf * cf ** 5 * (61 - 58 * tf * tf + tf ** 4), IV = nu * cf, V = nu / 6 * cf ** 3 * (nu / rho - tf * tf), VI = nu / 120 * cf ** 5 * (5 - 18 * tf * tf + tf ** 4 + 14 * eta2 - 58 * tf * tf * eta2);
   const dl = l - LNG0; return [E0 + IV * dl + V * dl ** 3 + VI * dl ** 5, I + II * dl * dl + III * dl ** 4 + IIIA * dl ** 6] }
 let OG = null, ogP = null;
-function loadGrid() { if (!ogP) ogP = fetch(new URL('data/ostn_grid.json', self.registration.scope)).then(r => r.ok ? r.json() : null).then(g => { if (g && g.enc === 'cm-delta') for (const k of ['de', 'dn']) { let v = 0; g[k] = g[k].map(d => (v += d) / 100) } OG = g }).catch(() => {}); return ogP }
+function loadGrid() { if (!ogP) ogP = fetchT(new URL('data/ostn_grid.json', self.registration.scope), null, T_FILE).then(r => r.ok ? r.json() : null).then(g => { if (g && g.enc === 'cm-delta') for (const k of ['de', 'dn']) { let v = 0; g[k] = g[k].map(d => (v += d) / 100) } OG = g }).catch(() => {}); return ogP }
 function corr(lat, lng) { if (!OG) return [0, 0]; const fy = (lat - OG.lat0) / OG.step, fx = (lng - OG.lng0) / OG.step; if (fy < 0 || fx < 0 || fy > OG.nlat - 1 || fx > OG.nlng - 1) return [0, 0];
   const i = Math.min(OG.nlat - 2, Math.floor(fy)), j = Math.min(OG.nlng - 2, Math.floor(fx)), ty = fy - i, tx = fx - j, k = i * OG.nlng + j, bl = a => (a[k] * (1 - tx) + a[k + 1] * tx) * (1 - ty) + (a[k + OG.nlng] * (1 - tx) + a[k + OG.nlng + 1] * tx) * ty; return [bl(OG.de), bl(OG.dn)] }
 function ll2en(lat, lng) { const c = helm(toCart(lat, lng, WGS)), [la, lo] = fromCart(c[0], c[1], c[2], AIRY), [E, N] = tmFwd(la, lo), d = corr(lat, lng); return [E + d[0], N + d[1]] }
@@ -122,7 +132,7 @@ function pump(lane) {
 async function cached(cacheName, url, at) {
   const c = await caches.open(cacheName), hit = await c.match(url);
   if (hit) { touch(c, url, hit.clone()); return hit }
-  const r = await limited(() => fetch(url), 'lidar', at);
+  const r = await limited(() => fetchT(url, null, T_BLOCK), 'lidar', at);
   if (r.ok) await putSized(cacheName, c, url, r.clone());
   return r;
 }
@@ -211,7 +221,7 @@ function block(r, bx, by, boost = 0) {
   // centimetre blocks first; if the relay cannot make one, its GeoTIFF; if the relay is down, the EA directly
   const url = `${RELAY}?r=${r}&bx=${bx}&by=${by}`, direct = WCS + `&subset=E(${x0},${x1})&subset=N(${y0},${y1})` + (r > 1 ? `&SCALEFACTOR=${1 / r}` : '') + CLIENT;
   const relayOk = res => res.ok || res.status === 429 || res.headers.get('X-Upstream') ? res : Promise.reject(new Error('relay ' + res.status));
-  const viaRelay = cached(BLOCKS, url + '&f=cm', at).then(relayOk).catch(e => e === DROP ? Promise.reject(e) : cached(BLOCKS, url, at).then(relayOk));
+  const viaRelay = cached(BLOCKS, url + '&f=cm', at).then(relayOk).catch(e => e === DROP || timedOut(e) ? Promise.reject(e) : cached(BLOCKS, url, at).then(relayOk));   // relay silent: straight to the EA
   const decode = zeroIsNoData => async res => {
     if (!res.ok) return FAIL;
     const ab = await res.arrayBuffer(), t = isCm(ab) ? await readCm(ab) : await readTiff(ab);
@@ -334,7 +344,7 @@ async function query(layerUrl, fields, x0, y0, x1, y1) {
   for (let page = 0; page < 10; page++) {
     const q = new URLSearchParams({ where: '1=1', geometry: `${x0},${y0},${x1},${y1}`, geometryType: 'esriGeometryEnvelope', inSR: 27700, outSR: 27700,
       spatialRel: 'esriSpatialRelIntersects', outFields: fields, returnGeometry: true, maxAllowableOffset: 0.5, f: 'geojson', resultOffset: off, resultRecordCount: 2000 });
-    const r = await limited(() => fetch(layerUrl + '/query?' + q), 'rec');
+    const r = await limited(() => fetchT(layerUrl + '/query?' + q, null, T_REC), 'rec');
     if (!r.ok) throw new Error('HE ' + r.status);
     const j = await r.json(), fs = j.features || [];
     if (j.error) throw new Error('HE ' + (j.error.code || 'error'));
@@ -353,7 +363,7 @@ async function recCell(cx, cy) {
 async function wfs(typeName, x0, y0, x1, y1) {
   const q = new URLSearchParams({ service: 'WFS', version: '2.0.0', request: 'GetFeature', typeNames: typeName, outputFormat: 'application/json',
     srsName: 'EPSG:27700', bbox: `${x0},${y0},${x1},${y1},EPSG:27700`, count: 10000 });
-  const r = await limited(() => fetch(DMW + '?' + q), 'rec');
+  const r = await limited(() => fetchT(DMW + '?' + q, null, T_REC), 'rec');
   if (!r.ok) throw new Error('DataMapWales ' + r.status);
   const j = await r.json();
   return j.features || [];

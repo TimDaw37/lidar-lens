@@ -110,7 +110,7 @@ fld.innerHTML='<div id="fldread"><div class="t" aria-live="polite"><div id="fldb
   '<div class="row" id="fldviews" role="group" aria-label="View">'+Object.entries(VIEWS).map(([k,v])=>'<button type="button" data-v="'+k+'" title="'+v.title+'">'+v.label+'</button>').join('')+'</div>'+
   '<div class="row"><button id="fldtgt" type="button" title="Set the target: tap this, then tap the map (or search for a place above)"><span class="ico">&#x25CE;</span> Target</button>'+
   '<button id="fldfit" type="button" title="Back to me: where you are (with the target too when it is near), and keep following"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="vertical-align:-4px"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="currentColor" stroke-width="2.5"/></svg> <span id="fldfitt">Recentre</span></button>'+
-  '<button id="fldwi" type="button" title="What is it? Records and a best guess for the target (or where you are)">What is it?</button></div>';
+  '<button id="fldwi" type="button" title="What is it? '+(window.LENS_CONFIG&&LENS_CONFIG.showGuess===false?'Nearby records and ground measurements':'Records and a best guess')+' for the target (or where you are)">What is it?</button></div>';   // the public sites set showGuess:false, so no guess is shown or promised
 document.body.appendChild(fld);
 L.DomEvent.disableClickPropagation(fld);L.DomEvent.disableScrollPropagation(fld);
 

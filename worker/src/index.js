@@ -71,7 +71,7 @@ async function geographNearby(env, url) {
   q.searchParams.set("distance", "1");
   q.searchParams.set("perpage", "6");
   let upstream;
-  try { upstream = await fetch(q, { headers: { "Accept": "application/json", "User-Agent": "lidar-lens nearby-photos" } }); }
+  try { upstream = await fetch(q, { headers: { "Accept": "application/json", "User-Agent": "lidar-lens nearby-photos" }, signal: AbortSignal.timeout(8000) }); }
   catch (e) { return { photos: [], reason: "upstream" }; }
   if (!upstream.ok) return { photos: [], reason: "upstream" };
   let body; try { body = await upstream.json(); } catch (e) { return { photos: [], reason: "upstream" }; }

@@ -18,7 +18,7 @@ async function route(z, x, y, ev) {
   const n = 2 ** z;
   if (inScot(tile2lat(y + 0.5, n), tile2lng(x + 0.5, n))) {
     if (z >= 14 && z <= 17) return SCOTLAND.tile(z, x, y, false);
-    if (z >= 8 && z <= 13) { try { const r = await fetch(new URL(`terrain/${z}/${x}/${y}.webp`, self.registration.scope)); return r.ok ? r : none() } catch (e) { return busy() } }
+    if (z >= 8 && z <= 13) { try { const r = await fetchT(new URL(`terrain/${z}/${x}/${y}.webp`, self.registration.scope), null, T_FILE); return r.ok ? r : none() } catch (e) { return busy() } }
     return none();
   }
   // England / Wales: the same one-way shared cache (Worker builds from EA / Welsh Government via the GB relay test); local build after 6 s, display only
@@ -28,7 +28,7 @@ async function route(z, x, y, ev) {
 function preTile(z, x, y) { const n = 2 ** z; return inScot(tile2lat(y + 0.5, n), tile2lng(x + 0.5, n)) ? (z >= 14 ? SCOTLAND.tile(z, x, y, true) : Promise.resolve()) : SCOTLAND.tile(z, x, y, true, () => tile(z, x, y)) }
 // 'What's here?' records: England/Wales 5 km cells live (above); Scotland cells are the HES files on the Worker (same 5 km BNG grid).
 let SIDX = null, sidxP = null;
-function sIdx() { if (!sidxP) sidxP = fetch(new URL('layers/index.json', self.registration.scope)).then(r => r.ok ? r.json() : null).then(j => { SIDX = j; return j }).catch(() => { sidxP = null; return null }); return sidxP }
+function sIdx() { if (!sidxP) sidxP = fetchT(new URL('layers/index.json', self.registration.scope), null, T_FILE).then(r => r.ok ? r.json() : null).then(j => { SIDX = j; return j }).catch(() => { sidxP = null; return null }); return sidxP }
 const SK = () => (SIDX && SIDX.layers && SIDX.layers.rec) ? (SIDX._set || (SIDX._set = new Set(SIDX.layers.rec))) : new Set();
 async function indexAll() {
   const e = index(), s = await sIdx();
@@ -37,7 +37,7 @@ async function indexAll() {
 }
 const scell = new Map();
 function scotCell(k) {
-  if (!scell.has(k)) scell.set(k, fetch(new URL('layers/v2/rec/' + k + '.json', self.registration.scope)).then(r => r.ok ? r.json() : { f: [] }).then(j => j.f || []).catch(() => { scell.delete(k); return [] }));
+  if (!scell.has(k)) scell.set(k, fetchT(new URL('layers/v2/rec/' + k + '.json', self.registration.scope), null, T_REC).then(r => r.ok ? r.json() : { f: [] }).then(j => j.f || []).catch(() => { scell.delete(k); return [] }));
   return scell.get(k);
 }
 const SCOT_ONLY_N = 600000;   // north of this, cells only in the Scotland list skip the Historic England / Cadw queries
