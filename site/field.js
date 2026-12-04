@@ -58,6 +58,9 @@ const CSS=
 '#fld #flddone{display:flex;width:100%;margin-top:8px;min-height:64px;font-size:20px;background:#16a34a;border-color:#16a34a;color:#fff}'+
 '#fld [hidden],#fld[hidden]{display:none!important}'+
 'body.field #titlebox{z-index:1002}'+   // an open search-results list sits over the big zoom buttons, so every result can be tapped
+// loading: in Field the chip would sit under the sheet; lift it just above, centred and larger, where the eye is when tapping
+'body.field #loading{position:fixed;left:50%;right:auto;top:auto;bottom:calc(var(--fldh,180px) + 12px);transform:translateX(-50%);z-index:1003;font-size:17px;font-weight:600;padding:10px 18px;gap:10px;border-radius:999px;background:rgba(17,24,39,.92);box-shadow:0 2px 8px rgba(0,0,0,.45);white-space:nowrap;max-width:calc(100vw - 24px)}'+
+'body.field #loading .spin{width:18px;height:18px;border-width:3px}'+
 'body.field .leaflet-control-zoom{display:block!important;position:fixed!important;right:10px;top:var(--fldtop,90px);margin:0!important;z-index:1000;border:2px solid #111!important;border-radius:10px!important;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,.4)}'+
 'body.field .leaflet-control-zoom a{width:56px!important;height:56px!important;line-height:54px!important;font-size:30px!important;color:#111!important;background:#fff!important}'+
 '#fldcmp{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:15px;line-height:1.3}#fldcmp span{flex:1}#fld #fldcmpb{flex:none;width:auto;padding:0 14px}'+
@@ -293,7 +296,9 @@ $('fldfit').onclick=()=>{follow=true;anchor=null;frame(true);readout()};
 function goTarget(){if(!on||!target)return;follow=false;anchor=L.latLng(target.lat,target.lng);prg(()=>centreIn(anchor,Math.max(map.getZoom(),16)));lensToTarget();readout()}
 {const t=fld.querySelector('#fldread .t');t.addEventListener('click',()=>{if(t.classList.contains('go'))goTarget()});
   t.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&t.classList.contains('go')){e.preventDefault();goTarget()}})}
+let wiKey=null;   // the spot the open What is it? card is for: a second tap there while it is still looking does nothing
 $('fldwi').onclick=()=>{picking=false;const ll=target?L.latLng(target.lat,target.lng):me;
+  {const c=$('card'),k=ll?ll.lat.toFixed(5)+','+ll.lng.toFixed(5):null;if(k&&k===wiKey&&c&&c.style.display==='block'&&/Looking at the LiDAR/.test(c.textContent))return;wiKey=k}
   if(ll&&LZ.whatIs){if(LZ.tool&&LZ.tool())LZ.setTool(null);LZ.whatIs(ll)}else if(LZ.setTool){LZ.setTool(LZ.tool&&LZ.tool()==='whatis'?null:'whatis')}readout()};
 fld.querySelector('#fldviews').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)});
 
