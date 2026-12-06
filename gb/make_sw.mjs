@@ -26,6 +26,22 @@ async function route(z, x, y, ev) {
   return new Response(await cv.convertToBlob({ type: 'image/png' }), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400', 'X-Live': 'border' } });
 }
 `;
+// GEM-15 v1.1 (live TEST, 6 Dec 2026, Tim pt2900u): a config whose fallback block names gemDir (e.g. 'gem15-v11/') and ieLidarDir
+// (e.g. 'ie/lidar-v11/') gets gem15-route.js pointed at those tile sets, with new cache names so no tile built from GEM-15 v1 is reused
+// (gem15-tiles-v11, gem15-out-v11, ie-lidar-v5; the seabed's finished-tile cache, which holds composited GEM-15 pixels, goes to v14).
+// Without gemDir (production) the route is unchanged, byte for byte.
+function gemRoute(cfg,r){const gd=(cfg.match(/\n\s*gemDir\s*:\s*'([^']+)'/)||[])[1],ld=(cfg.match(/\n\s*ieLidarDir\s*:\s*'([^']+)'/)||[])[1];if(!gd&&!ld)return r;
+  if(!gd||!ld)throw new Error('make_sw: gemDir and ieLidarDir go together');
+  const reps=[["'gem15/index.json'","'"+gd+"index.json'"],["'gem15/ie/index.json'","'"+gd+"ie/index.json'"],["'gem15/mask-v2.json'","'"+gd+"mask-v2.json'"],
+    ["`gem15/${ie ? 'ie/' : ''}${z}/${x}/${y}.webp`","`"+gd+"${ie ? 'ie/' : ''}${z}/${x}/${y}.webp`"],
+    ["'ie/lidar3/index.json'","'"+ld+"index.json'"],["`ie/lidar3/${z}/${X}_${Y}.pak`","`"+ld+"${z}/${X}_${Y}.pak`"],
+    ["const C = 'gem15-tiles-v1', HOLE = 655;","const C = 'gem15-tiles-v11', HOLE = 655;   // v11: GEM-15 v1.1 tiles ("+gd+")"],
+    ["const IELC = 'ie-lidar-v4';","const IELC = 'ie-lidar-v5';   // v5: Irish LiDAR packs with the seam rebuilt against GEM-15 v1.1 ("+ld+")"],
+    ["const OUT = 'gem15-out-v10';","const OUT = 'gem15-out-v11';   // v11: GEM-15 v1.1 (EGM2008), "+gd+" and "+ld+" (6 Dec 2026, live TEST)\n//"],
+    ["(k.startsWith('gem15-out-') && k !== OUT) || (k.startsWith('ie-lidar-') && k !== IELC)","(k.startsWith('gem15-out-') && k !== OUT) || (k.startsWith('ie-lidar-') && k !== IELC) || (k.startsWith('gem15-tiles-') && k !== C)"]];
+  for(const [a,b] of reps){if(r.split(a).length!==2)throw new Error('make_sw: gem15-route anchor not found once: '+a);r=r.replace(a,()=>b)}return r}
+function seaRoute(cfg,r){if(!/\n\s*gemDir\s*:/.test(cfg))return r;const a="OUT = 'seabed-out-v13'";if(r.split(a).length!==2)throw new Error('make_sw: seabed OUT not found');
+  return r.replace(a,()=>"OUT = 'seabed-out-v14'")}   // v14: composited GEM-15 pixels from v1.1 (6 Dec 2026, live TEST)
 export default function makeSW(cfgPath){
   const ROOT=path.resolve(path.dirname(new URL(import.meta.url).pathname),'..'),rd=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
   const test=/live-test/.test(path.basename(cfgPath));let e=rd('site/live-sw.js');
@@ -47,11 +63,11 @@ export default function makeSW(cfgPath){
   let out=hdr+e+scot+rd('gb/gb-route.js').split('__SC_POLY__').join(poly[1]);
   // GEM-15 fallback (gb/gem15-route.js): only for a config with a `fallback` block (production and live-test); others are unchanged
   if(/\n\s*fallback\s*:\s*\{/.test(fs.readFileSync(cfgPath,'utf8'))){const a='e.respondWith(route(+m[1], +m[2], +m[3], e))';if(out.split(a).length!==2)throw new Error('make_sw: route call not found');
-    out=out.replace(a,()=>'e.respondWith(GEM.route(+m[1], +m[2], +m[3], e))')+rd('gb/gem15-route.js')}
+    out=out.replace(a,()=>'e.respondWith(GEM.route(+m[1], +m[2], +m[3], e))')+gemRoute(fs.readFileSync(cfgPath,'utf8'),rd('gb/gem15-route.js'))}
   // Seabed fallback (gb/seabed-route.js, live TEST 15 Nov 2026): only for a config with a `seabed` block; it wraps the GEM-15 route
   // (or the plain route) and fills the pixels they leave empty off the coast from the EMODnet seabed tiles
   if(/\n\s*seabed\s*:\s*\{/.test(fs.readFileSync(cfgPath,'utf8'))){const a=out.includes('e.respondWith(GEM.route(+m[1], +m[2], +m[3], e))')?'e.respondWith(GEM.route(+m[1], +m[2], +m[3], e))':'e.respondWith(route(+m[1], +m[2], +m[3], e))';
-    if(out.split(a).length!==2)throw new Error('make_sw: route call not found (seabed)');out=out.replace(a,()=>'e.respondWith(SEA.route(+m[1], +m[2], +m[3], e))')+rd('gb/seabed-route.js')}
+    if(out.split(a).length!==2)throw new Error('make_sw: route call not found (seabed)');out=out.replace(a,()=>'e.respondWith(SEA.route(+m[1], +m[2], +m[3], e))')+seaRoute(fs.readFileSync(cfgPath,'utf8'),rd('gb/seabed-route.js'))}
   // England and Wales zoomed out (config `ewLow`, live TEST): live tiles from zoom ewLow.minzoom (64 m blocks, the coarsest the relay
   // makes) and, below that, a small overview built once from the same blocks (gb/ewov/, served at ewov/{z}/{x}/{y}.png)
   const ew=fs.readFileSync(cfgPath,'utf8').match(/\n\s*ewLow\s*:\s*\{\s*minzoom\s*:\s*(\d+)/);
