@@ -355,3 +355,21 @@ Verified on live-test first (see above). `gb/config.js` now carries the same cha
 Production R2 keys (bucket `lidar-lens-scotland`): `gb/gem15-v11/` (index.json, mask-v2.json, `{z}/{x}/{y}.webp`, `ie/`) and `gb/ie/lidar-v11/` (index.json, `{z}/{X}_{Y}.pak`);
 the v1 keys `gb/gem15/` and `gb/ie/lidar3/` are left in place for rollback. Cache names bumped by `gb/make_sw.mjs` (`gem15-tiles-v11`, `ie-lidar-v5`, `gem15-out-v11`, `seabed-out-v14`).
 `tests/gb-viewer-sync.mjs` is re-pinned to the new config (`config.f6167179.js`) and `live-sw.js`.
+
+### Fast upgrade for returning visitors (live TEST, 6 Dec 2026, Tim pt2904u "the cached copy ... is like treacle")
+After the v1.1 rollout Tim's phone, in a browser that had used production before, was very slow; a fresh browser and live-test were fine. Headers were not the
+cause (`index.html`, `live-sw.js`, `config.js` and every non-asset file are `no-cache, must-revalidate` with an ETag; only `assets/<name>.<hash>.js|css` are immutable).
+The upgrade path was: the new worker installs, `skipWaiting()`s and activates, but it only counts as active once all three `activate` handlers have deleted their old caches
+(`gem15-tiles-v1`, `gem15-out-v10`, `ie-lidar-v4`, `seabed-out-v13`: up to ~16,000 entries), and a worker that is still activating holds back every fetch of the pages it has claimed;
+the old entries also keep every later cache lookup of the origin waiting behind the deletes. Cost grows with how much the browser had cached, so a heavy returning user is hit hardest.
+"Reset to defaults" only resets display settings (look, mode, sun); it never touches the worker or Cache Storage.
+
+`swFast:true` in a GB config (live-test only so far) makes `gb/make_sw.mjs` build a worker that:
+- claims the clients in its only `activate` handler (nothing holds it in "activating");
+- runs the old clean-ups, unchanged, in the background 3 s after each worker start, with `caches.delete` emptying a big cache in batches of 40 entries with 120 ms pauses
+  (a later worker start finishes what a stopped one began);
+- re-stores a cache hit (LRU touch) at most once an hour per entry, and trims each cache at most once per 30 s (it used to read every entry 2 s after every store).
+
+`config-live-test.js` also carries a self-heal block: open the page with `?reset=1` (the "Clear this app's saved copy" link under About) to unregister every worker and delete every cache
+of the site, then reload at the same #hash; and a watchdog that does the same once (never more often than every 10 minutes) if the worker is still installing, waiting or activating 25 s after load.
+`tests/sw-fast-upgrade.mjs` (`npm run check:sw-fast`) checks production's worker and config are unchanged. To go live: add `swFast:true`, the self-heal block and the About link to `gb/config.js`, re-pin `tests/gb-viewer-sync.mjs`, then upload `gb/config.js`, `gb/assets/config.<hash>.js`, `gb/live-sw.js`, `gb/index.html` (last).
