@@ -10,6 +10,7 @@
 // 'ie' rows of gem15/mask-v2.json, gb/make_gem_mask.py). Used for the Irish Grid/ITM readout, Irish records, layers and LiDAR text.
 const IE_POLY=[[52.142,-10.816],[52.316,-10.722],[52.49,-10.262],[52.594,-10.276],[52.687,-10.213],[52.902,-9.814],[52.988,-10.056],[53.079,-10.143],[53.178,-10.148],[53.247,-10.391],[53.36,-10.515],[53.625,-10.527],[53.754,-10.28],[53.815,-10.493],[53.937,-10.612],[54.054,-10.598],[54.146,-10.48],[54.31,-10.448],[54.477,-10.21],[54.542,-9.877],[54.494,-9.124],[54.502,-9.02],[54.6,-9.135],[54.77,-9.134],[54.918,-8.912],[55.018,-8.926],[55.104,-8.88],[55.337,-8.482],[55.482,-7.714],[55.594,-7.435],[55.55,-7.096],[55.416,-6.72],[55.47,-6.063],[55.293,-5.96],[54.999,-5.501],[54.825,-5.408],[54.476,-5.079],[54.282,-5.146],[54.156,-5.286],[53.839,-5.882],[53.745,-5.882],[53.586,-5.732],[53.379,-5.702],[53.257,-5.75],[52.922,-5.654],[52.615,-5.87],[52.482,-5.884],[52.338,-6.016],[52.268,-5.984],[52.143,-6.015],[52.007,-6.176],[51.978,-6.694],[51.918,-6.887],[51.926,-7.27],[51.835,-7.364],[51.598,-8.08],[51.414,-8.415],[51.282,-9.155],[51.29,-9.55],[51.238,-9.852],[51.453,-10.423],[51.602,-10.492],[51.811,-10.743],[51.979,-10.732]];
 window.LENS_CONFIG={
+  swFast:true,   // production (6 Dec 2026, Tim pt2905u "Make it live"): gb/make_sw.mjs builds the worker that upgrades without stalling the page (see the notes there)
   title:'LiDAR Lens: Britain and Ireland',
   pageTitle:'LiDAR Lens: Britain and Ireland',
   siteName:'LiDAR Lens: Britain and Ireland',   // (16 Nov 2026, Tim t2297u) build_site.mjs: static <title>, og:title / og:site_name and the web app manifest name
@@ -131,5 +132,37 @@ window.LENS_CONFIG={
   geocoder:{countrycodes:'gb,im,je,gg,ie',viewbox:'-11.0,61.0,1.9,48.8'},
   townSearch:'towns.json',   // (t2182u): towns, villages and islands of Scotland, the Isle of Man and the Channel Islands (GeoNames, CC BY 4.0)
   localSearch:'nhle_places.json',                 // type-ahead: Historic England and Cadw scheduled monuments (configs/england-places.json, OGL)
-  dataNote:'All of Great Britain, fetched live as you look: England from the Environment Agency LiDAR Composite DTM 1 m and Wales from the Welsh Government LiDAR DTM 1 m (DataMapWales), live from zoom 11 (zoom 8-10 a light overview built from the same data), Scotland from the Scottish Remote Sensing Portal GeoTIFFs (made in your browser at zoom 14-17; zoom 8-13 a light overview from the same files); zoomed right out (zoom 6-7) one small overview of all of Great Britain. All Open Government Licence. The island of Ireland: the Geological Survey Ireland open LiDAR DTMs of 1 m and finer where surveyed (about 1,320 km&sup2;, from zoom 13; CC BY 4.0, heights OD Malin Head). Where there is no open LiDAR (Scottish gaps, Isle of Man, Channel Islands, most of Ireland) a coarse GEM-15 terrain model fills in, shown in sepia tones: see Fallback terrain below. Off the coast the sea floor comes from EMODnet bathymetry, in blue-grey tones: see Seabed below.'
+  dataNote:'All of Great Britain, fetched live as you look: England from the Environment Agency LiDAR Composite DTM 1 m and Wales from the Welsh Government LiDAR DTM 1 m (DataMapWales), live from zoom 11 (zoom 8-10 a light overview built from the same data), Scotland from the Scottish Remote Sensing Portal GeoTIFFs (made in your browser at zoom 14-17; zoom 8-13 a light overview from the same files); zoomed right out (zoom 6-7) one small overview of all of Great Britain. All Open Government Licence. The island of Ireland: the Geological Survey Ireland open LiDAR DTMs of 1 m and finer where surveyed (about 1,320 km&sup2;, from zoom 13; CC BY 4.0, heights OD Malin Head). Where there is no open LiDAR (Scottish gaps, Isle of Man, Channel Islands, most of Ireland) a coarse GEM-15 terrain model fills in, shown in sepia tones: see Fallback terrain below. Off the coast the sea floor comes from EMODnet bathymetry, in blue-grey tones: see Seabed below. <span class="selfheal">Slow or stuck? <a href="?reset=1" id="lens-selfheal">Clear this app\'s saved copy</a> (it forgets what was cached on this device, then reloads).</span>'
 };
+
+/* Self-heal (production, 6 Dec 2026, Tim pt2905u "Make it live"; first on live TEST, Tim pt2904u). A browser that kept an old worker and its caches could stay slow for good, and the
+   page's "Reset to defaults" only resets display settings. (1) Open the page with ?reset=1 (the "Clear this app's saved copy" link under
+   About does it) to unregister every service worker and delete every cache of this site, then reload clean; the position in the link's
+   #hash is kept. (2) A watchdog: if the worker is still installing, waiting or activating 25 s after the page loaded, do the same once
+   (at most once every 10 minutes, so it can never loop). Nothing here touches settings or the map position. */
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  var KEY = 'lens-selfheal-at';
+  function wipe() {
+    var jobs = [navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister() })) })];
+    if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k) })) }));
+    return Promise.all(jobs.map(function (p) { return p.catch(function () {}) }));
+  }
+  function stamp() { try { localStorage.setItem(KEY, String(Date.now())) } catch (e) {} }
+  if (/[?&]reset=1(&|$)/.test(location.search)) {
+    stamp(); wipe().then(function () { location.replace(location.pathname + location.hash) });
+    return;
+  }
+  document.addEventListener('click', function (ev) {
+    var a = ev.target && ev.target.closest && ev.target.closest('#lens-selfheal');
+    if (!a) return; ev.preventDefault(); location.href = location.pathname + '?reset=1' + location.hash;
+  });
+  setTimeout(function () {
+    navigator.serviceWorker.getRegistration().then(function (r) {
+      if (!r || !(r.installing || r.waiting || (r.active && r.active.state === 'activating'))) return;
+      var last = 0; try { last = +localStorage.getItem(KEY) || 0 } catch (e) {}
+      if (Date.now() - last < 600000) return;
+      stamp(); wipe().then(function () { location.reload() });
+    });
+  }, 25000);
+})();

@@ -373,3 +373,6 @@ the old entries also keep every later cache lookup of the origin waiting behind 
 `config-live-test.js` also carries a self-heal block: open the page with `?reset=1` (the "Clear this app's saved copy" link under About) to unregister every worker and delete every cache
 of the site, then reload at the same #hash; and a watchdog that does the same once (never more often than every 10 minutes) if the worker is still installing, waiting or activating 25 s after load.
 `tests/sw-fast-upgrade.mjs` (`npm run check:sw-fast`) checks production's worker and config are unchanged. To go live: add `swFast:true`, the self-heal block and the About link to `gb/config.js`, re-pin `tests/gb-viewer-sync.mjs`, then upload `gb/config.js`, `gb/assets/config.<hash>.js`, `gb/live-sw.js`, `gb/index.html` (last).
+
+### Fast upgrade on production (6 Dec 2026, Tim pt2905u "Make it live")
+`gb/config.js` now carries `swFast:true`, the "Clear this app's saved copy" link under About and the `?reset=1` / 25 s stuck-activation self-heal block (same behaviour as live-test; existing production/test differences kept). `tests/gb-viewer-sync.mjs` is re-pinned to `config.54c5d5f5.js` and the new `live-sw.js`. Verified on live-test first (see above).
