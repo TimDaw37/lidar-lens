@@ -14,6 +14,8 @@ from multiprocessing import Pool
 from PIL import Image
 W=sys.argv[1].rstrip('/')+'/'; Z=13; R0=6378137*math.pi; RES=2*R0/(256*2**Z)
 EXIST=os.environ.get('EXIST_URL','https://lidar-lens-gb-live-test.tim-daw.workers.dev/gem15/')
+EXIST_DIR=os.environ.get('EXIST_DIR')   # v1.1 rebuild (6 Dec 2026): read the shared tiles from a local build (e.g. WORK/tiles/gem15-v11/) instead of EXIST_URL
+GEMV=os.environ.get('GEMV','v1')   # 'v1.1': index src text says GEM-15 v1.1, EGM2008
 M=json.load(open(W+'mask-v2.json')); nr,nc=M['nr'],M['nc']; IE=np.zeros(nr*nc,np.uint8)
 for i,r in enumerate(M['ie']):
     for k in range(0,len(r),2): IE[i*nc+r[k]:i*nc+r[k+1]]=1
@@ -52,6 +54,7 @@ def dec(b):
 EI=json.load(open(W+'lt_index.json')); ES={z:set(EI[z]) for z in EI if isinstance(EI[z],list)}
 def existing(z,x,y):
     if f'{x}_{y}' not in ES.get(str(z),()): return None
+    if EXIST_DIR: return dec(open(f'{EXIST_DIR.rstrip("/")}/{z}/{x}/{y}.webp','rb').read())
     for t in range(4):
         try: return dec(urllib.request.urlopen(urllib.request.Request(f'{EXIST}{z}/{x}/{y}.webp',headers={'User-Agent':'lidar-lens build (stage_ie.py)'}),timeout=60).read())
         except Exception as e: err=e
@@ -95,7 +98,7 @@ if __name__=='__main__':
                 if np.isfinite(d).sum()>=16: N[(px,py)]=d; idx[str(z)].append(f'{px}_{py}'); enc(d,f'{W}tiles/{z}/{px}/{py}.webp')
             cur=N; print('z',z,len(N),'shared',len(shared[str(z)]),flush=True)
         for z in idx: idx[z]=sorted(idx[z])
-        idx.update(v=1,src='GEM-15 v1 (Google Research, CC BY 4.0, experimental): bare-earth dtm band, EGM96 heights, 15 m, resampled bilinear to web-mercator z13; the island of Ireland and its 12 nm belt (mask-v2 ie)',
+        idx.update(v=1,gem=GEMV,src=('GEM-15 v1.1 (Google Research, CC BY 4.0, experimental; This dataset is produced by Google): bare-earth dtm band, EGM2008 heights as shipped, 15 m,' if GEMV=='v1.1' else 'GEM-15 v1 (Google Research, CC BY 4.0, experimental): bare-earth dtm band, EGM96 heights, 15 m,')+' resampled bilinear to web-mercator z13; the island of Ireland and its 12 nm belt (mask-v2 ie)',
           marker='Terrarium blue channel = 2 mod 4 marks GEM-15 pixels (LiDAR tiles are 0 mod 4); heights quantised to 1/16 m then +2/256 m',
           shared='keys also in gem15/index.json: this copy keeps every published pixel and adds the Irish ones; the service worker reads this copy for them')
         json.dump(idx,open(W+'tiles/index.json','w'),separators=(',',':')); json.dump(shared,open(W+'shared.json','w'))
