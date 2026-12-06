@@ -317,3 +317,41 @@ Off the coast, where neither LiDAR nor GEM-15 has a pixel, the live-test service
 - Texts: the GEM-15 and Ireland notes no longer say Irish LiDAR is still to come; the data note mentions the Irish LiDAR; the seabed
   label names the OSM coastline outside Great Britain. `gb/config.js` now carries Ireland for production; `tests/gb-viewer-sync.mjs`
   pins that build.
+
+## GEM-15 v1.1 (live-test only, 6 Dec 2026, Tim pt2900u; branch `gem15-v1.1-livetest`, not on main or production)
+
+GEM-15 v1.1 (`projects/climate-and-sustainability/assets/gem-15_v1_1`, COGs `gs://climate-and-sustainability/gem-15_v1.1.0`) adds a
+multi-sensor DTM (Sentinel-1, NISAR, GEDI to about 51.6N), destripes the DSM and DTM and moves heights from EGM96 to EGM2008
+(EPSG:3855). Same cells, CC BY 4.0, "This dataset is produced by Google". Heights are kept on EGM2008 as Google ships them.
+
+- Paths: new versioned keys beside v1, which is left as it is: `gb-live-test/gem15-v11/` (index.json, mask-v2.json, `{z}/{x}/{y}.webp`,
+  `ie/`) and `gb-live-test/ie/lidar-v11/` (index.json, `{z}/{X}_{Y}.pak`). `gb/config-live-test.js` `fallback.gemDir` /
+  `fallback.ieLidarDir` make `gb/make_sw.mjs` rewrite those paths in the worker and bump caches (`gem15-tiles-v11`, `ie-lidar-v5`,
+  `gem15-out-v11`, `seabed-out-v14`; old `gem15-tiles-` caches dropped). A config without `gemDir` (production `gb/config.js`) builds
+  byte-identically to main, and `npm run check:gb-viewer` passes.
+- GB (Scotland gaps, Isle of Man, Channel Islands, Fylingdales): `gb/gem15/build_v11.py WORK all` warps the 38 v1.1 cells to zoom 13
+  and encodes exactly the published v1 tile keys (the original stage 2 build directory is no longer on the box), pyramid to zoom 8:
+  16,873 tiles, 648 MB, same keys as v1 at every zoom.
+- Ireland GEM-15: `EXIST_DIR=<GB v1.1 tiles> GEMV=v1.1 python3 gb/gem15/stage_ie.py` over the 26 Irish cells: 14,738 tiles
+  (zoom 6-13), 534 MB, same keys as v1.
+- Irish LiDAR seam: the raw Irish LiDAR is no longer on the box, so `gb/ireland/lidar/reseam_v11.py IN OUT GEMDIR` unpacks each
+  published v1 pack with its 8 neighbours, keeps the LiDAR pixels as published (blue 0 mod 4) and recomputes the GEM-15 fill and the
+  LiDAR-GEM seam blend against v1.1 exactly as `build.py` does; `pyramid_v11.py OUT` runs `pyramid.py` on the result. 943 zoom 17 packs,
+  pyramid to zoom 13 (58,959 tiles), 1.39 GB, same packs and tiles as v1. Checked on three v1 blocks rebuilt against v1: identical
+  LiDAR pixels and fill within 0.03 m.
+- Accuracy against LiDAR at zoom 13 (`/workspace/gem15-v11-check/lidarcheck/`): Scottish LiDAR overview, 600 tiles, 22.4 million
+  points: v1 RMSE 4.05 m, 72% within 2 m, 10.8% over 4 m; v1.1 RMSE 1.44 m, 93% within 2 m, 1.5% over 4 m, median 0.77 m below OD.
+  68% bands for v1.1: about 1.0, 1.9, 3.1 and 6.0 m for slopes below 20, 20-35, 35-45 and over 45 degrees, so the +-2/4/10+ m bands in
+  `site/lens.js` (shared with production) are kept, now conservative. Irish LiDAR, 321 tiles, 10 million points: v1 RMSE 2.37 m, per-tile
+  offset (p5-p95) -3.0 to +2.1 m; v1.1 RMSE 0.96 m, -0.7 to -0.05 m. Ben Nevis summit (1,345 m): v1 tile 1,183 m, v1.1 1,343 m.
+- Texts (live-test only): height readout "GEM-15 v1.1, EGM2008 estimate ... not OD"; About links the v1_1 catalog page and gives the
+  v1.1 figures; credit and CC BY 4.0 unchanged. Fallback stays plain sepia, no hatching, clipped to 12 nm, nothing on France
+  (`mask-v2.json` unchanged).
+
+### GEM-15 v1.1 on production (6 Dec 2026, Tim pt2903u "Looks good make it live")
+
+Verified on live-test first (see above). `gb/config.js` now carries the same changes as `gb/config-live-test.js`: `fallback.gemDir:'gem15-v11/'`,
+`fallback.ieLidarDir:'ie/lidar-v11/'`, `ireland.lidarIndex:'ie/lidar-v11/index.json'`, the "GEM-15 v1.1, EGM2008 estimate ... not OD" readout and the v1.1 About text.
+Production R2 keys (bucket `lidar-lens-scotland`): `gb/gem15-v11/` (index.json, mask-v2.json, `{z}/{x}/{y}.webp`, `ie/`) and `gb/ie/lidar-v11/` (index.json, `{z}/{X}_{Y}.pak`);
+the v1 keys `gb/gem15/` and `gb/ie/lidar3/` are left in place for rollback. Cache names bumped by `gb/make_sw.mjs` (`gem15-tiles-v11`, `ie-lidar-v5`, `gem15-out-v11`, `seabed-out-v14`).
+`tests/gb-viewer-sync.mjs` is re-pinned to the new config (`config.f6167179.js`) and `live-sw.js`.
