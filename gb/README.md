@@ -347,3 +347,11 @@ multi-sensor DTM (Sentinel-1, NISAR, GEDI to about 51.6N), destripes the DSM and
 - Texts (live-test only): height readout "GEM-15 v1.1, EGM2008 estimate ... not OD"; About links the v1_1 catalog page and gives the
   v1.1 figures; credit and CC BY 4.0 unchanged. Fallback stays plain sepia, no hatching, clipped to 12 nm, nothing on France
   (`mask-v2.json` unchanged).
+
+### GEM-15 v1.1 on production (6 Dec 2026, Tim pt2903u "Looks good make it live")
+
+Verified on live-test first (see above). `gb/config.js` now carries the same changes as `gb/config-live-test.js`: `fallback.gemDir:'gem15-v11/'`,
+`fallback.ieLidarDir:'ie/lidar-v11/'`, `ireland.lidarIndex:'ie/lidar-v11/index.json'`, the "GEM-15 v1.1, EGM2008 estimate ... not OD" readout and the v1.1 About text.
+Production R2 keys (bucket `lidar-lens-scotland`): `gb/gem15-v11/` (index.json, mask-v2.json, `{z}/{x}/{y}.webp`, `ie/`) and `gb/ie/lidar-v11/` (index.json, `{z}/{X}_{Y}.pak`);
+the v1 keys `gb/gem15/` and `gb/ie/lidar3/` are left in place for rollback. Cache names bumped by `gb/make_sw.mjs` (`gem15-tiles-v11`, `ie-lidar-v5`, `gem15-out-v11`, `seabed-out-v14`).
+`tests/gb-viewer-sync.mjs` is re-pinned to the new config (`config.f6167179.js`) and `live-sw.js`.
