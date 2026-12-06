@@ -62,7 +62,7 @@ const EXPECT = {
   'assets/app.25cc4b45.css': '25cc4b4572a35f526af330574252b0193d2b4f4754d11fe7bc0d7b4b2fa866ad',
   'assets/compat.66faa212.js': '66faa2120ea6b481f93a972670abde6372c1898f71ff787fe3cfe26889207768',
 };
-const CONFIG_SHA = 'f6167179312743fa9fb2bf2340a14d21fb371bb8f6693881658f86b9b41bc2cb';   // GEM-15 v1.1 release 6 Dec 2026 (Tim pt2903u); before it 255565ff... (Ireland release 16 Nov 2026); before it 1fb6b29b... (seabed release 15 Nov 2026), before that abc55743..., before the 13 Nov 2026 zoom-out release: 1b3453eb..., before the GEM-15 release: 93c04c53...
+const CONFIG_SHA = '54c5d5f52ada1815dac907a3e4f92f0892e3a0842d9e0104a7ca823e052bfc67';   // Fast upgrade + self-heal 6 Dec 2026 (Tim pt2905u "Make it live"); before it f6167179... (GEM-15 v1.1 release, Tim pt2903u); before it 255565ff... (Ireland release 16 Nov 2026); before it 1fb6b29b... (seabed release 15 Nov 2026), before that abc55743..., before the 13 Nov 2026 zoom-out release: 1b3453eb..., before the GEM-15 release: 93c04c53...
 const REJECTED_CANDIDATE_SHA = 'a02cae18df35d633340bf2b1aa30d298def06752d04c317e75a6c34adc3c7301';
 
 function mustInclude(rel, needles) {
@@ -101,10 +101,10 @@ try {
     const got = sha(fs.readFileSync(path.join(tmp, 'dist', rel)));
     if (got !== expect) fail(rel + ' sha256 ' + got + ' != live ' + expect);
   }
-  const builtCfg = fs.readFileSync(path.join(tmp, 'dist', 'assets', 'config.f6167179.js'));
+  const builtCfg = fs.readFileSync(path.join(tmp, 'dist', 'assets', 'config.54c5d5f5.js'));
   if (!builtCfg.equals(cfgBytes)) fail('built config bytes differ from gb/config.js');
   const html = fs.readFileSync(path.join(tmp, 'dist', 'index.html'), 'utf8');
-  for (const name of ['assets/compat.66faa212.js', 'assets/config.f6167179.js', 'assets/app.68e75a32.js', 'assets/app.25cc4b45.css']) {
+  for (const name of ['assets/compat.66faa212.js', 'assets/config.54c5d5f5.js', 'assets/app.68e75a32.js', 'assets/app.25cc4b45.css']) {
     if (!html.includes(name)) fail('built index.html does not reference ' + name);
   }
   // 3D view: must stay a separate, additive script (the main bundle above must not change because of it)
@@ -122,15 +122,15 @@ try {
     console.log('field mode is additive: ' + f);
   }
   // the live-mode service worker and the monument names production serves at the site root (checked against the live files 10 Nov 2026;
-  // live-sw.js: GEM-15 v1.1 paths and cache bumps 6 Dec 2026 (799b6caa...); before it 1fb581e9... (time limits 3 Dec 2026, hung-relay fallback); before it 9eb3bc74... (Ireland release 16 Nov 2026; unchanged through height-precision 17 Nov), before that 2ef1d262... (zero-height fix 15 Nov 2026, Tim pt2259u), before that 11ae76c9... (seabed release))
-  for (const [rel, expect] of [['live-sw.js', '799b6caa425564b75f3349eec219c1afb45aaba3d818b431ed1ed34180ded2b4'], ['towns-ie.json', 'b44c07bd78e972f185409eba458b930c40a99e115b4fa836bfbb2ca2f1a38fbb'], ['towns.json', '9a1cc317f58cdcbb3a40bcdfe10d9276b2c6ecb11c2b5de57331d5deb2c20ab5'], ['nhle_places.json', '5fdbbbbb43410fdbc3c44be935ce77d03e039f1e782cc0fc178884fe442d2911']]) {
+  // live-sw.js: Fast upgrade 6 Dec 2026 (bf59e1d1..., Tim pt2905u); before it GEM-15 v1.1 paths and cache bumps 6 Dec 2026 (799b6caa...); before it 1fb581e9... (time limits 3 Dec 2026, hung-relay fallback); before it 9eb3bc74... (Ireland release 16 Nov 2026; unchanged through height-precision 17 Nov), before that 2ef1d262... (zero-height fix 15 Nov 2026, Tim pt2259u), before that 11ae76c9... (seabed release))
+  for (const [rel, expect] of [['live-sw.js', 'bf59e1d1d5d0f28473d5f56a6d6f28af025d749e9784f5a4999fb131f5766e3e'], ['towns-ie.json', 'b44c07bd78e972f185409eba458b930c40a99e115b4fa836bfbb2ca2f1a38fbb'], ['towns.json', '9a1cc317f58cdcbb3a40bcdfe10d9276b2c6ecb11c2b5de57331d5deb2c20ab5'], ['nhle_places.json', '5fdbbbbb43410fdbc3c44be935ce77d03e039f1e782cc0fc178884fe442d2911']]) {
     const got = sha(fs.readFileSync(path.join(tmp, 'dist', rel)));
     if (got !== expect) fail(rel + ' sha256 ' + got + ' != live ' + expect);
   }
   console.log('live-sw.js (gb/make_sw.mjs), towns-ie.json, towns.json (gb/towns.json) and nhle_places.json (gb/places.json) match the release');
   if (html.includes('config.198ea3a0.js')) fail('build renamed the config to the live MD5 filename; that step is not in this source');
   console.log('gb viewer source reproduces the Field-loading build (' + Object.keys(EXPECT).join(', ') + ', field.c897c43a.js)');
-  console.log('config bytes match gb/config.js; build filename is config.f6167179.js (SHA-256), the GEM-15 v1.1 release config');
+  console.log('config bytes match gb/config.js; build filename is config.54c5d5f5.js (SHA-256), the Fast-upgrade + self-heal release config');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

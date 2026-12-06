@@ -5,6 +5,7 @@
   "scripts": {
     "build": "node scripts/build_site.mjs",
     "check:gb-viewer": "node tests/gb-viewer-sync.mjs",
+    "check:sw-fast": "node tests/sw-fast-upgrade.mjs",
     "build:three3d": "node scripts/build_three3d.mjs",
     "build:sky3d": "node scripts/build_sky3d.mjs"
   },
