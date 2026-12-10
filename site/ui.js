@@ -10,10 +10,10 @@ const sw=$('swatches'),sel=$('ramp');
 function mark(){[...sw.children].forEach(b=>{b.classList.toggle('sel',b.dataset.v===sel.value);{const o=sel.querySelector('option[value="'+b.dataset.v+'"]');b.hidden=!!(o&&o.hidden)}b.disabled=sel.disabled;b.style.opacity=sel.disabled?.4:1})}
 sel.addEventListener('change',mark);const ms=$('mode');ms.addEventListener('change',()=>setTimeout(mark,0));$('reset').addEventListener('click',()=>setTimeout(mark,0));mark();
 const modeBar=$('modes');
-if(modeBar){   // phone: the four presets, labelled, plus Combined VAT (the full mode list is under Advanced in the panel)
+if(modeBar){   // phone: the presets, labelled, plus a Combined VAT button when no preset is Combined VAT (the full mode list is under Advanced in the panel)
   for(const k in LZ.PRESETS){const p=LZ.PRESETS[k],b=document.createElement('button');b.type='button';b.dataset.preset=k;b.textContent=p.short||p.name;b.title=p.tip||p.name;b.setAttribute('aria-label',p.name);
     b.onclick=()=>{LZ.applyPreset(k);flashMode(p.name)};modeBar.appendChild(b)}
-  {const b=document.createElement('button');b.type='button';b.dataset.m='10';b.textContent='VAT';b.title='Combined VAT';b.setAttribute('aria-label','Combined VAT, key V');
+  if(!Object.values(LZ.PRESETS).some(p=>p.mode===10)){const b=document.createElement('button');b.type='button';b.dataset.m='10';b.textContent='VAT';b.title='Combined VAT';b.setAttribute('aria-label','Combined VAT, key V');
     b.onclick=()=>{ms.value='10';ms.dispatchEvent(new Event('change'));paintModes();flashMode('Combined VAT')};modeBar.appendChild(b)}
   function paintModes(){[...modeBar.querySelectorAll('[data-m]')].forEach(b=>b.classList.toggle('on',ms.value===b.dataset.m));LZ.paintPresets()}
   LZ.paintModes=paintModes;

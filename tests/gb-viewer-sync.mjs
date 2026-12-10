@@ -2,6 +2,10 @@
 // Building site/ with scripts/build_site.mjs and gb/config.js must reproduce the
 // assets on https://lidarlens.sarsen.org (checked 8 Nov 2026; releases 6 and 7 checked 11 Nov 2026; GEM-15 release 13 Nov 2026; hillshade smoothing 14 Nov 2026; GEM-15 gap fill 14 Nov 2026, live-sw.js only;
 // zero-height fix 15 Nov 2026, live-sw.js only; Ireland release 16 Nov 2026; in-app browser search-box fix 17 Nov 2026; height-precision 17 Nov 2026; time limits and Field tooltip 3 Dec 2026; Field loading chip 4 Dec 2026):
+//   assets/app.67338248.js, assets/app.e3907368.css  (Combined VAT opening view + sixth Hillshade preset, 10 Dec 2026 (Tim pt3060u, "make it live"):
+//                            a new first preset "Combined VAT" is the default opening view (was Overview, multi-direction hillshade); a sixth preset
+//                            "Hillshade" (single sun 315/45, x1) balances the Visualisation grid; the phone strip tightens only when it has six buttons.
+//                            Trialled on live-test. Before: assets/app.68e75a32.js, assets/app.25cc4b45.css.)
 //   assets/app.68e75a32.js  (Field loading chip, 4 Dec 2026 (Tim pt2840u, "Make it live, much better"): in Field mode the "Loading LiDAR…" chip sits
 //                            above the panel, and a repeat What is it? tap on the same spot is ignored while the card is still looking (field.c897c43a.js).
 //                            The app, compat, CSS, config and live-sw.js do not change. Trialled on live-test (pt2839u). Before: field.fd1d6a95.js.)
@@ -58,8 +62,8 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const fail = m => { console.error(m); process.exit(1); };
 
 const EXPECT = {
-  'assets/app.68e75a32.js': '68e75a322d65b11e072475fc054bcb29c35694b1e25b227bb9866f87fe61e660',
-  'assets/app.25cc4b45.css': '25cc4b4572a35f526af330574252b0193d2b4f4754d11fe7bc0d7b4b2fa866ad',
+  'assets/app.67338248.js': '673382489d7122537ee78962b1768cda1bc0553ca8004321a526a4d13a3726af',
+  'assets/app.e3907368.css': 'e3907368f9974a75681df1854b6661ce65ca059bade963e514d26b317446b93f',
   'assets/compat.66faa212.js': '66faa2120ea6b481f93a972670abde6372c1898f71ff787fe3cfe26889207768',
 };
 const CONFIG_SHA = '54c5d5f52ada1815dac907a3e4f92f0892e3a0842d9e0104a7ca823e052bfc67';   // Fast upgrade + self-heal 6 Dec 2026 (Tim pt2905u "Make it live"); before it f6167179... (GEM-15 v1.1 release, Tim pt2903u); before it 255565ff... (Ireland release 16 Nov 2026); before it 1fb6b29b... (seabed release 15 Nov 2026), before that abc55743..., before the 13 Nov 2026 zoom-out release: 1b3453eb..., before the GEM-15 release: 93c04c53...
@@ -104,7 +108,7 @@ try {
   const builtCfg = fs.readFileSync(path.join(tmp, 'dist', 'assets', 'config.54c5d5f5.js'));
   if (!builtCfg.equals(cfgBytes)) fail('built config bytes differ from gb/config.js');
   const html = fs.readFileSync(path.join(tmp, 'dist', 'index.html'), 'utf8');
-  for (const name of ['assets/compat.66faa212.js', 'assets/config.54c5d5f5.js', 'assets/app.68e75a32.js', 'assets/app.25cc4b45.css']) {
+  for (const name of ['assets/compat.66faa212.js', 'assets/config.54c5d5f5.js', 'assets/app.67338248.js', 'assets/app.e3907368.css']) {
     if (!html.includes(name)) fail('built index.html does not reference ' + name);
   }
   // 3D view: must stay a separate, additive script (the main bundle above must not change because of it)
@@ -129,7 +133,7 @@ try {
   }
   console.log('live-sw.js (gb/make_sw.mjs), towns-ie.json, towns.json (gb/towns.json) and nhle_places.json (gb/places.json) match the release');
   if (html.includes('config.198ea3a0.js')) fail('build renamed the config to the live MD5 filename; that step is not in this source');
-  console.log('gb viewer source reproduces the Field-loading build (' + Object.keys(EXPECT).join(', ') + ', field.c897c43a.js)');
+  console.log('gb viewer source reproduces the Combined VAT opener + Hillshade preset build (' + Object.keys(EXPECT).join(', ') + ', field.c897c43a.js)');
   console.log('config bytes match gb/config.js; build filename is config.54c5d5f5.js (SHA-256), the Fast-upgrade + self-heal release config');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
