@@ -31,7 +31,8 @@ const PRESETS=LC.presets||{
   overview:{name:'Overview',short:'Over\u00adview',tip:'The general lie of the land',mode:1,az:315,el:35,ve:2,rad:10,ct:1,ramp:'grey'},
   earthworks:{name:'Earthworks',short:'Earth\u00adworks',tip:'Banks, ditches, barrows, enclosures',mode:6,az:315,el:35,ve:2,rad:10,ct:1.2,ramp:'rdbu'},
   lowsun:{name:'Low sun',tip:'Faint banks and lynchets',mode:0,az:315,el:20,ve:3,rad:10,ct:1,ramp:'grey'},
-  banks:{name:'Banks and hollows',short:'Banks / hollows',tip:'What is raised (red) and what is sunk (blue)',mode:3,az:315,el:35,ve:2,rad:20,ct:1.2,ramp:'rdbu'}};
+  banks:{name:'Banks and hollows',short:'Banks / hollows',tip:'What is raised (red) and what is sunk (blue)',mode:3,az:315,el:35,ve:2,rad:20,ct:1.2,ramp:'rdbu'},
+  hillshade:{name:'Hillshade',short:'Hill\u00adshade',tip:'Single sun from the north-west (315\u00b0), 45\u00b0 up: the traditional view',mode:0,az:315,el:45,ve:1,rad:10,ct:1,ramp:'grey'}};
 const PKEYS=['mode','az','el','ve','rad','ramp'];
 const P0=PRESETS.vat||PRESETS.overview||PRESETS[Object.keys(PRESETS)[0]];   // opening view: Combined VAT (Tim, 10 Dec 2026, live-test trial); the old Overview hillshade stays a preset and in the mode list
 const DEF={va:false,ld0:10,ld1:20,ldh:1.7,mf0:0,mf1:20,mx:2,msh:false,mtl:1.2,mts:0,wat:false,wl:null,mode:P0.mode,az:P0.az,el:P0.el,ve:P0.ve,rad:P0.rad,ramp:P0.ramp,auto:true,ct:1,gm:1,op:1,ls:340,fs:false,sm:false,base:'sat'};
