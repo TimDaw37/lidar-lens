@@ -25,14 +25,15 @@ const CFG={tiles:LC.tiles.url,minz:LC.tiles.minzoom,maxz:LC.tiles.maxzoom,xo:LC.
 const $=id=>document.getElementById(id);
 // Presets (trial on live-test, 15 Nov 2026; brief briefs/2026-11-04-presets-checks-prefetch.md): four named looks in one table (a
 // config can replace it with LC.presets). One tap sets mode, sun, exaggeration, radius, colour ramp and contrast. ct is a multiple of
-// the view's own default look (MODE_LOOK, release 6), so a preset keeps each view's tuned contrast and gamma; Overview is the default.
+// the view's own default look (MODE_LOOK, release 6), so a preset keeps each view's tuned contrast and gamma; Combined VAT is the default (was Overview until 10 Dec 2026).
 const PRESETS=LC.presets||{
+  vat:{name:'Combined VAT',short:'VAT',tip:'Hillshade, slope and sky-view blended: the clearest single view of banks, ditches and mounds',mode:10,az:315,el:35,ve:2,rad:10,ct:1,ramp:'grey'},
   overview:{name:'Overview',short:'Over\u00adview',tip:'The general lie of the land',mode:1,az:315,el:35,ve:2,rad:10,ct:1,ramp:'grey'},
   earthworks:{name:'Earthworks',short:'Earth\u00adworks',tip:'Banks, ditches, barrows, enclosures',mode:6,az:315,el:35,ve:2,rad:10,ct:1.2,ramp:'rdbu'},
   lowsun:{name:'Low sun',tip:'Faint banks and lynchets',mode:0,az:315,el:20,ve:3,rad:10,ct:1,ramp:'grey'},
   banks:{name:'Banks and hollows',short:'Banks / hollows',tip:'What is raised (red) and what is sunk (blue)',mode:3,az:315,el:35,ve:2,rad:20,ct:1.2,ramp:'rdbu'}};
 const PKEYS=['mode','az','el','ve','rad','ramp'];
-const P0=PRESETS.overview||PRESETS[Object.keys(PRESETS)[0]];
+const P0=PRESETS.vat||PRESETS.overview||PRESETS[Object.keys(PRESETS)[0]];   // opening view: Combined VAT (Tim, 10 Dec 2026, live-test trial); the old Overview hillshade stays a preset and in the mode list
 const DEF={va:false,ld0:10,ld1:20,ldh:1.7,mf0:0,mf1:20,mx:2,msh:false,mtl:1.2,mts:0,wat:false,wl:null,mode:P0.mode,az:P0.az,el:P0.el,ve:P0.ve,rad:P0.rad,ramp:P0.ramp,auto:true,ct:1,gm:1,op:1,ls:340,fs:false,sm:false,base:'sat'};
 const MODE_RAMP={0:'grey',1:'grey',2:'greyinv',3:'rdbu',4:'grey',5:'grey',6:'rdbu',7:'rdbu',8:'grey',9:'grey',10:'grey',11:'grey',12:'grey',13:'grey',14:'scales'};
 const MODE_RANGE={0:[0,1],1:[0.2,1],2:[0,35],3:[-0.5,0.5],4:[0.8,1],5:[0,30],6:[-0.5,0.5],7:[-0.5,0.5],8:[65,90],9:[65,90],10:[0,1],11:[-15,15],12:[2,14],13:[-0.3,0.3],14:[0,1]};
