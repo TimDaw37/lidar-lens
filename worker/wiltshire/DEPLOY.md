@@ -66,4 +66,14 @@ npx wrangler deploy
 
 It is then at `https://lidar-lens-public-live-test.tim-daw.workers.dev/`. Leave `PUBLIC_INDEX` unset and do not set `PASSWORD`. Do not point production DNS at it.
 
-Far-horizon tiles, when those are deployed, are not in `SHARED`. Production reads `public/far/…` and live-test reads `public-live-test/far/…`.
+Far-horizon tiles are not in `SHARED`. Production reads `public/far/…` and live-test reads `public-live-test/far/…`.
+
+## Far horizon tiles
+
+Build them with `scripts/build_far_tiles.py` (OS Terrain 50 national zip, ASCII grid). The page loads nothing from `far/` until Far horizon is pressed.
+
+```
+python3 scripts/build_far_tiles.py --terr50 terr50_gagg_gb.zip --out far-tiles --write
+```
+
+Upload the contents of `far-tiles/` (`index.json`, `9/…`, `10/…`) to `public/far/` for production, or `public-live-test/far/` to try them on the live-test Worker first. `names.json` is written into `dist/far/` by `scripts/build_site.mjs` from `site/vendor/far-names.json`; upload that beside `index.json`. Do not set a `Content-Encoding: gzip` on the `.i16.gz` tiles: the worker inflates them itself. `index.json` and `names.json` are revalidated; the tiles are cached.

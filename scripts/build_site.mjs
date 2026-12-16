@@ -37,7 +37,17 @@ if(fs.existsSync(SITE+'/view3d.js')){let v=fs.readFileSync(SITE+'/view3d.js','ut
   const vName='view3d.'+hash(v)+'.js';fs.writeFileSync(OUT+'/assets/'+vName,v);html=html.replace('<script src="view3d.js"></script>','<script defer src="assets/'+vName+'"></script>')}
 else html=html.replace(/\n?<script src="view3d\.js"><\/script>/,'');
 // View from here (site/viewshed.js): the same arrangement, a separate hashed, deferred script, so the main bundle is unchanged.
-if(fs.existsSync(SITE+'/viewshed.js')){const v=(await esbuild.transform(fs.readFileSync(SITE+'/viewshed.js','utf8'),{loader:'js',minify:true,target:TARGET,supported:{destructuring:true},legalComments:'inline'})).code;
+// View from here, then Far horizon: farhorizon.js and its worker are hashed assets and are not in index.html.
+// viewshed.js loads farhorizon.js only when Far horizon is pressed. The main bundle, CSS, compat, config, field,
+// view3d and live-sw are left byte-identical.
+if(fs.existsSync(SITE+'/viewshed.js')){let v=(await esbuild.transform(fs.readFileSync(SITE+'/viewshed.js','utf8'),{loader:'js',minify:true,target:TARGET,supported:{destructuring:true},legalComments:'inline'})).code;
+  if(fs.existsSync(SITE+'/vendor/farhorizon.js')){let f=fs.readFileSync(SITE+'/vendor/farhorizon.js','utf8');
+    if(!f.includes("'vendor/farhorizon-worker.js'"))throw new Error('farhorizon.js: worker path not found');
+    if(fs.existsSync(SITE+'/vendor/farhorizon-worker.js')){const w=(await esbuild.transform(fs.readFileSync(SITE+'/vendor/farhorizon-worker.js','utf8'),{loader:'js',minify:true,target:TARGET,supported:{destructuring:true},legalComments:'inline'})).code;
+      const wName='farhorizon-worker.'+hash(w)+'.js';fs.writeFileSync(OUT+'/assets/'+wName,w);f=f.split("'vendor/farhorizon-worker.js'").join("'"+wName+"'")}
+    f=(await esbuild.transform(f,{loader:'js',minify:true,target:TARGET,supported:{destructuring:true},legalComments:'inline'})).code;
+    const fName='farhorizon.'+hash(f)+'.js';fs.writeFileSync(OUT+'/assets/'+fName,f);
+    v=v.split("'vendor/farhorizon.js'").join("'assets/"+fName+"'").split('"vendor/farhorizon.js"').join('"assets/'+fName+'"')}
   const vName='viewshed.'+hash(v)+'.js';fs.writeFileSync(OUT+'/assets/'+vName,v);html=html.replace('<script src="viewshed.js"></script>','<script defer src="assets/'+vName+'"></script>')}
 else html=html.replace(/\n?<script src="viewshed\.js"><\/script>/,'');
 // Field mode (site/field.js): the same arrangement again, so research mode's bundle is not touched by it.
@@ -71,6 +81,7 @@ html=html.replace('<title>',pre+'<title>');fs.writeFileSync(OUT+'/index.html',ht
 // Cloudflare static assets ignore long Cache-Control on hashed files unless _headers says so.
 fs.writeFileSync(OUT+'/_headers','/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n');
 if(fs.existsSync(SITE+'/nhle_places.json'))fs.copyFileSync(SITE+'/nhle_places.json',OUT+'/nhle_places.json');
+if(fs.existsSync(SITE+'/vendor/far-names.json')){fs.mkdirSync(OUT+'/far',{recursive:true});fs.copyFileSync(SITE+'/vendor/far-names.json',OUT+'/far/names.json')}
 // config townSearch:'towns.json' (GB lens): the town list next to the config (gb/towns.json, built by gb/make_towns.py)
 if(cfg&&/townSearch:'towns\.json'/.test(fs.readFileSync(cfg,'utf8'))&&fs.existsSync(path.dirname(cfg)+'/towns.json'))fs.copyFileSync(path.dirname(cfg)+'/towns.json',OUT+'/towns.json');
 // config ireland.towns:'towns-ie.json' (GB live test, Ireland): the Irish place-name shard next to the config (gb/ireland/build_towns.py)
