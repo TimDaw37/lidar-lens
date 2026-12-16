@@ -1,0 +1,26 @@
+// Wiltshire live-test Worker lidar-lens-public-live-test. Same source as production (src/index.js), same bucket,
+// its own prefix. Copy to wrangler.jsonc (gitignored) in this folder and deploy: npx wrangler deploy
+// Do not deploy from a pull request; see DEPLOY.md.
+// Leave PUBLIC_INDEX unset so the test site sends X-Robots-Tag: noindex. Leave PASSWORD unset.
+{
+  "name": "lidar-lens-public-live-test",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "account_id": "<YOUR_CLOUDFLARE_ACCOUNT_ID>",
+  "workers_dev": true,
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "r2_buckets": [{ "binding": "LENS_BUCKET", "bucket_name": "lidar-lens-wiltshire" }],
+  // SHARED must match production so this Worker reads the same terrain/ and layers/rec|ctx objects.
+  // Viewer files, and later far/ tiles, are read from public-live-test/.
+  "vars": {
+    "HER_API": "1",
+    "HER_BBOX": "360000,110000,450000,200000",
+    "SITE_PREFIX": "public-live-test/",
+    "SHARED": "^(terrain/|layers/(rec|ctx)/)"
+  },
+  "ratelimits": [
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 1200, "period": 60 } },
+    { "name": "HER_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
+  ]
+}

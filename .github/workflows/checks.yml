@@ -29,10 +29,11 @@ jobs:
           done
       - name: Workers and relays parse
         run: |
-          for f in worker/src/index.js gb/worker/src/index.js gb/worker/src/index.live-test.js gb/worker/src/scot-core.mjs \
+          for f in worker/src/index.js worker/wiltshire/src/index.js gb/worker/src/index.js gb/worker/src/index.live-test.js gb/worker/src/scot-core.mjs \
                    relay/src/index.js relay/src/wales.js gb/relay/src/index.js gb/relay/src/wales.js; do
             node --check "$f"
           done
+          grep -q "worker-src 'self'" worker/wiltshire/src/index.js
       - name: The two relay copies are identical
         run: diff -r relay/src gb/relay/src
 

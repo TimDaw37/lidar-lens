@@ -1,0 +1,27 @@
+// Production Wiltshire Worker lidar-lens-public. Copy to wrangler.jsonc (gitignored) in this folder and deploy
+// from here: npx wrangler deploy
+// The source is src/index.js. Do not deploy from a pull request; see DEPLOY.md.
+// compatibility_date matches worker/wrangler.example.jsonc (the date this Worker source was written against).
+{
+  "name": "lidar-lens-public",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "account_id": "<YOUR_CLOUDFLARE_ACCOUNT_ID>",
+  "workers_dev": true,
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "r2_buckets": [{ "binding": "LENS_BUCKET", "bucket_name": "lidar-lens-wiltshire" }],
+  // Copy these from the Worker that is already live if any value there differs. SHARED leaves terrain tiles and
+  // the open record chunks at the bucket root; everything else is read from public/.
+  "vars": {
+    "PUBLIC_INDEX": "1",
+    "HER_API": "1",
+    "HER_BBOX": "360000,110000,450000,200000",
+    "SITE_PREFIX": "public/",
+    "SHARED": "^(terrain/|layers/(rec|ctx)/)"
+  },
+  "ratelimits": [
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 1200, "period": 60 } },
+    { "name": "HER_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
+  ]
+}
