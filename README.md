@@ -22,6 +22,7 @@ Everything is static files: the viewer, terrain tiles as lossless WebP (Terrariu
 | live-test | `gb/config-live-test.js` | Where changes are trialled before production. |
 | https://timdaw37.github.io/lidar-lens/ | `configs/england.js` | Live mode for England and Wales only. See *Live mode* in [PROTOCOL.md](PROTOCOL.md). |
 | https://lidar-lens-public.tim-daw.workers.dev/ | `configs/wiltshire.js` | The original county build: pre-made tiles in R2. |
+| Wiltshire live-test (not deployed from this repo) | `configs/wiltshire-live-test.js` | Same bucket, prefix `public-live-test/`, Worker `lidar-lens-public-live-test`. Deploy notes: [worker/wiltshire/DEPLOY.md](worker/wiltshire/DEPLOY.md). |
 
 **Live mode** means nothing is built or uploaded for the terrain: `site/live-sw.js`, a service worker, makes each tile on demand from the national LiDAR services and keeps what it has made in the browser's Cache Storage. For the GB site, `gb/make_sw.mjs` (called by `scripts/build_site.mjs`) adds the Scotland, GEM-15, seabed and country-routing code to it. LiDAR blocks for England and Wales come through a caching relay (`gb/relay/`, a Cloudflare Worker), so a block one visitor has fetched costs the source nothing for the next; if the relay fails the service worker goes to the EA directly.
 

@@ -1,4 +1,6 @@
-// LiDAR Lens - R2 server. Serves the viewer, tiles and layer chunks from one R2 bucket on one origin.
+// LiDAR Lens - R2 server for Wiltshire (Worker lidar-lens-public). Serves the viewer, tiles and layer chunks
+// from one R2 bucket on one origin. The live-test Worker lidar-lens-public-live-test runs this same file;
+// only its wrangler vars differ (SITE_PREFIX=public-live-test/, no PUBLIC_INDEX). See DEPLOY.md.
 // Private mode: set the Worker secret PASSWORD (Basic auth, any username). Public mode: leave PASSWORD unset.
 // Optional vars: PUBLIC_INDEX="1" (allow search engines, public mode only), ALLOW_ORIGIN (one extra origin
 // allowed to read tiles cross-origin), CSP_CONNECT / CSP_IMG (extra space-separated hosts for the CSP).
@@ -21,8 +23,10 @@ const TYPES = { webp: "image/webp", json: "application/json", geojson: "applicat
 function csp(env) {
   const img = ["'self'", "data:", "blob:", "https:"].concat((env.CSP_IMG || "").split(/\s+/).filter(Boolean));
   const connect = ["'self'", "https://api.postcodes.io", "https://nominatim.openstreetmap.org", "https://cloudflareinsights.com"].concat((env.CSP_CONNECT || "").split(/\s+/).filter(Boolean));
+  // worker-src 'self' (16 Dec 2026, Tim approved): same-origin Web Workers, matching what GB sends
+  // when LIVE_SW=1. Needed for Far horizon. No other directive in this policy is changed.
   return ["default-src 'self'", "script-src 'self' https://static.cloudflareinsights.com", "style-src 'self' 'unsafe-inline'", "img-src " + img.join(" "),
-    "connect-src " + connect.join(" "), "font-src 'self'", "worker-src 'none'", "object-src 'none'", "base-uri 'none'",
+    "connect-src " + connect.join(" "), "font-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'none'",
     "form-action 'self'", "frame-ancestors 'none'", "upgrade-insecure-requests"].join("; ");
 }
 function secure(h, env, isPrivate) {
