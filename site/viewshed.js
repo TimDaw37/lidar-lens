@@ -6,6 +6,7 @@
    window.__viewshed for the sky dome in the 3D view. */
 (function(){
 'use strict';
+const FH_SRC='vendor/farhorizon.js';   // build_site.mjs rewrites this to the hashed asset, as for three3d.js
 const LZ=window.__lens;if(!LZ||!window.L)return;
 // credit in About / data (this script and the sky dome are the only users of these sources)
 if(document.getElementById('about')&&!document.getElementById('skycred'))document.getElementById('about').insertAdjacentHTML('beforeend','<br><br><span id="skycred">View from here and the 3D sky: stars from the Yale Bright Star Catalogue, 5th revised edition (Hoffleit, D. &amp; Warren, W.H. Jr. 1991; CDS VizieR V/50), the 1,630 stars to magnitude 5, the same list as the Stonehenge 3D viewers. Sun and Moon from astronomy-engine 2.1.19 (MIT, Don Cross), with the obliquity of Laskar (1986) and sidereal time after Meeus.</span>');
@@ -219,6 +220,12 @@ function skyStart(){if(!window.__view3d)return;if(window.__view3d.isOpen&&window
   if(cur){openSky();return}
   skyAfter=true;if(LZ.tool()!=='viewfrom')LZ.setTool('viewfrom');skyAfter=true;setSkyBtn(true);LZ.msg('Sky dome: click a spot to stand at. Esc cancels.',5000)}
 if(skyBtn)skyBtn.onclick=()=>{if(skyAfter&&LZ.tool()==='viewfrom'){LZ.setTool(null);return}skyStart()};
+// Far horizon: one button in this panel. farhorizon.js (and its worker, and the coarse tiles) load only when it is pressed.
+{const b=document.createElement('button');b.id='vfhfar';b.type='button';b.textContent='Far horizon';
+  b.title='Skyline out to 200 km, with named hills and landmarks. Nothing is loaded until this is pressed.';
+  $('vfhextra').appendChild(b);
+  let fhP=null;const loadFH=()=>fhP||(fhP=new Promise((res,rej)=>{const s=document.createElement('script');s.src=FH_SRC;s.onload=()=>res();s.onerror=()=>{fhP=null;rej(new Error('farhorizon'))};document.head.appendChild(s)}));
+  b.onclick=async()=>{if(!cur)return;b.disabled=true;try{await loadFH();window.__farHorizon.open({lat:cur.ll.lat,lng:cur.ll.lng})}catch(e){LZ.msg('Far horizon could not be loaded',4000)}b.disabled=false}}
 $('vfhx').onclick=()=>{clear();setBtn(false)};$('vfhpick').onclick=()=>{if(LZ.tool()!=='viewfrom')LZ.setTool('viewfrom')};$('vfhshade').onchange=drawOverlays;
 document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||!/^[eEkK]$/.test(e.key))return;const t=e.target;
   if(t&&(t.tagName==='INPUT'&&t.type!=='checkbox'&&t.type!=='range'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;

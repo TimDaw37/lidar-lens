@@ -156,7 +156,7 @@ export default {
 
     // Public mode: serve repeat requests for never-changing files from the Cloudflare edge cache (custom domains only;
     // the Cache API is a no-op on workers.dev). Cuts R2 reads and absorbs bursts.
-    const immutable = rel.startsWith("assets/") || rel.startsWith("tiles/") || rel.startsWith("terrain/") || (rel.startsWith("layers/") && !rel.endsWith("index.json"));
+    const immutable = rel.startsWith("assets/") || rel.startsWith("tiles/") || rel.startsWith("terrain/") || (rel.startsWith("layers/") && !rel.endsWith("index.json")) || (rel.startsWith("far/") && !rel.endsWith("index.json") && !rel.endsWith("names.json"));
     const useEdge = !isPrivate && immutable && request.method === "GET" && !request.headers.get("range");
     const cache = caches.default, cacheKey = new Request(url.origin + "/" + key, { method: "GET" });
     if (useEdge) { const hit = await cache.match(cacheKey); if (hit) return hit; }
