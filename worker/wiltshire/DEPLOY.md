@@ -36,6 +36,28 @@ npx wrangler deploy
 
 Old hashed files can stay in the bucket. Restoring the previous `public/index.html` is a full viewer rollback.
 
+## Red–cyan 3D trial (live-test only)
+
+The Wiltshire configs set `anaglyph:true`. That adds a **Red–cyan 3D** tick under Visualisation (red lens on the left eye). It is not on the Great Britain lens. Do not deploy this to Wiltshire production or to lidarlens.sarsen.org from a pull request. Try it on live-test first.
+
+Build the live-test viewer (same tiles as production; nothing under `terrain/` is replaced):
+
+```
+npm ci
+node scripts/build_site.mjs configs/wiltshire-live-test.js
+```
+
+Upload `dist/` to `public-live-test/` in `lidar-lens-wiltshire`, `index.html` last. With rclone, from `dist/`:
+
+```
+rclone copy . r2:lidar-lens-wiltshire/public-live-test --exclude index.html --exclude _headers --transfers 16
+rclone copyto index.html r2:lidar-lens-wiltshire/public-live-test/index.html
+```
+
+The live-test Worker is already `lidar-lens-public-live-test`. Redeploy it only if its source changed; this trial does not change `worker/wiltshire/src/index.js`. It is then at `https://lidar-lens-public-live-test.tim-daw.workers.dev/`. Leave `PUBLIC_INDEX` unset and do not set `PASSWORD`. Do not point production DNS at it.
+
+Open Silbury Hill or Avebury, tick **Red–cyan 3D**, and look with the red lens over the left eye. Banks and the hill should come out of the screen; ditches should sink back. **3D depth** is low / medium / strong. To take it off live-test, upload the previous `public-live-test/index.html`.
+
 ## Live-test (`lidar-lens-public-live-test`, prefix `public-live-test/`)
 
 Same tiles and record chunks as production (they match `SHARED` and are not copied). Its own viewer files.
