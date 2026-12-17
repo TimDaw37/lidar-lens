@@ -221,7 +221,8 @@ function skyStart(){if(!window.__view3d)return;if(window.__view3d.isOpen&&window
   skyAfter=true;if(LZ.tool()!=='viewfrom')LZ.setTool('viewfrom');skyAfter=true;setSkyBtn(true);LZ.msg('Sky dome: click a spot to stand at. Esc cancels.',5000)}
 if(skyBtn)skyBtn.onclick=()=>{if(skyAfter&&LZ.tool()==='viewfrom'){LZ.setTool(null);return}skyStart()};
 // Far horizon: one button in this panel. farhorizon.js (and its worker, and the coarse tiles) load only when it is pressed.
-{const b=document.createElement('button');b.id='vfhfar';b.type='button';b.textContent='Far horizon';
+// Config farHorizon:false (Great Britain, 17 Dec 2026: its Far horizon tiles are not there yet) leaves the button out.
+if(LC.farHorizon!==false){const b=document.createElement('button');b.id='vfhfar';b.type='button';b.textContent='Far horizon';
   b.title='Skyline out to 200 km, with named hills and landmarks. Nothing is loaded until this is pressed.';
   $('vfhextra').appendChild(b);
   let fhP=null;const loadFH=()=>fhP||(fhP=new Promise((res,rej)=>{const s=document.createElement('script');s.src=FH_SRC;s.onload=()=>res();s.onerror=()=>{fhP=null;rej(new Error('farhorizon'))};document.head.appendChild(s)}));
