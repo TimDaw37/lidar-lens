@@ -8,7 +8,7 @@ window.LENS_CONFIG={
   pageTitle:'LiDAR Lens - Wiltshire (live TEST)',
   link:{text:'lidar-lens-public-live-test.tim-daw.workers.dev',href:'https://lidar-lens-public-live-test.tim-daw.workers.dev/'},
   linksNote:'Elsewhere:',
-  links:[{text:'Wiltshire (production)',href:'https://lidar-lens-public.tim-daw.workers.dev/'},{text:'LiDAR Lens England',href:'https://lidarlens.sarsen.org/'}],
+  links:[{text:'Wiltshire (production)',href:'https://lidar-lens-public.tim-daw.workers.dev/'},{text:'LiDAR Lens Great Britain',href:'https://lidarlens.sarsen.org/'}],
   areaName:'Wiltshire',
   private:false,                                   // true shows "(private)" on the controls
   repoUrl:'https://github.com/TimDaw37/lidar-lens',
@@ -24,6 +24,7 @@ window.LENS_CONFIG={
   toolName:'What\'s here?',                     // public: facts only
   showGuess:false,                                 // no heuristic best guess in the public build
   recordSources:'Wiltshire & Swindon HER (Wiltshire Council, 2022 snapshot; IDs and links only, information only); NHLE scheduled + listed and HE Aerial Investigation & Mapping (Historic England, OGL; retrieved Oct 2026); OSM (ODbL, Oct 2026)',
+  anaglyph:true,                                   // live red–cyan 3D on this lens (trial). The Great Britain lens does not set this.
   tiles:{url:'terrain/{z}/{x}/{y}.webp',minzoom:8,maxzoom:17,crossOrigin:null},
   // herShort:'HER (2022 snapshot)',               // PRIVATE deployments only, with your HER's permission
   // herLong:'Wiltshire & Swindon HER (2022 snapshot, information only)',

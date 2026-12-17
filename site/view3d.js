@@ -118,7 +118,11 @@ function captureLens(S){
   const cv=$('gl'),dpr=cv.width/(cv.clientWidth||cv.width);
   const sz=Math.min(2048,Math.round(2*S.rpx*dpr)),out=document.createElement('canvas');out.width=out.height=sz;
   const g=out.getContext('2d');g.fillStyle='#9a9a9a';g.fillRect(0,0,sz,sz);
+  // The map anaglyph is for the lens itself. The block is draped with the plain shading, then its own red–cyan tick
+  // (if on) makes the stereo, so the two are not stacked.
+  let plain=false;try{plain=!!(LZ.redrawPlain&&LZ.redrawPlain())}catch(e){}
   try{g.drawImage(cv,(S.c.x-S.rpx)*dpr,(S.c.y-S.rpx)*dpr,2*S.rpx*dpr,2*S.rpx*dpr,0,0,sz,sz)}catch(e){}
+  if(plain&&LZ.requestRender)LZ.requestRender();
   return out}
 
 // ---------- view ----------

@@ -35,7 +35,7 @@ const PRESETS=LC.presets||{
   hillshade:{name:'Hillshade',short:'Hill\u00adshade',tip:'Single sun from the north-west (315\u00b0), 45\u00b0 up: the traditional view',mode:0,az:315,el:45,ve:1,rad:10,ct:1,ramp:'grey'}};
 const PKEYS=['mode','az','el','ve','rad','ramp'];
 const P0=PRESETS.vat||PRESETS.overview||PRESETS[Object.keys(PRESETS)[0]];   // opening view: Combined VAT (Tim, 10 Dec 2026, live-test trial); the old Overview hillshade stays a preset and in the mode list
-const DEF={va:false,ld0:10,ld1:20,ldh:1.7,mf0:0,mf1:20,mx:2,msh:false,mtl:1.2,mts:0,wat:false,wl:null,mode:P0.mode,az:P0.az,el:P0.el,ve:P0.ve,rad:P0.rad,ramp:P0.ramp,auto:true,ct:1,gm:1,op:1,ls:340,fs:false,sm:false,base:'sat'};
+const DEF={va:false,ld0:10,ld1:20,ldh:1.7,mf0:0,mf1:20,mx:2,msh:false,mtl:1.2,mts:0,wat:false,wl:null,mode:P0.mode,az:P0.az,el:P0.el,ve:P0.ve,rad:P0.rad,ramp:P0.ramp,auto:true,ct:1,gm:1,op:1,ls:340,fs:false,sm:false,base:'sat',ana:false,ad:2,ainv:false};
 const MODE_RAMP={0:'grey',1:'grey',2:'greyinv',3:'rdbu',4:'grey',5:'grey',6:'rdbu',7:'rdbu',8:'grey',9:'grey',10:'grey',11:'grey',12:'grey',13:'grey',14:'scales'};
 const MODE_RANGE={0:[0,1],1:[0.2,1],2:[0,35],3:[-0.5,0.5],4:[0.8,1],5:[0,30],6:[-0.5,0.5],7:[-0.5,0.5],8:[65,90],9:[65,90],10:[0,1],11:[-15,15],12:[2,14],13:[-0.3,0.3],14:[0,1]};
 const DIVERGING=m=>m===3||m===6||m===7||m===11||m===13;   // centred on zero, symmetric auto-contrast
@@ -132,6 +132,7 @@ window.addEventListener('hashchange',()=>location.reload());   // a link pasted 
 if(H0.ct===undefined&&H0.gm===undefined){const L0=lookOf(S.mode);S.ct=L0.ct;S.gm=L0.gm}
 if(H0.ramp)S.ramp=H0.ramp; else S.ramp=MODE_RAMP[S.mode];
 if(H0.auto!==undefined)S.auto=H0.auto==='1'; if(H0.va!==undefined)S.va=H0.va==='1';if(H0.wat!==undefined)S.wat=H0.wat==='1';if(H0.wl!==undefined&&!isNaN(+H0.wl))S.wl=+H0.wl;if(H0.msh!==undefined)S.msh=H0.msh==='1'; if(H0.fs!==undefined)S.fs=H0.fs==='1'; if(H0.sm!==undefined)S.sm=H0.sm==='1'; if(H0.base)S.base=H0.base;
+if(LC.anaglyph){if(H0.an==='1')S.ana=true;if(H0.ad!==undefined&&!isNaN(+H0.ad))S.ad=Math.min(4,Math.max(0.5,+H0.ad));if(H0.ai==='1')S.ainv=true}
 const manual={}; // per-mode display range when auto contrast is off
 // Each view keeps its own look (release 6, Tim 11 Nov 2026): Contrast, Gamma, colour ramp and auto contrast are remembered per
 // visualisation for this visit. A view opens with its own default the first time and with the user's own setting when they come
@@ -591,11 +592,44 @@ bool gf=false;int mk=0;if(gfb==1){vec4 tr=texelFetch(TR,clamp(ivec2(floor(m+0.5)
 if(gf){float l=dot(col,vec3(0.299,0.587,0.114));col=mix(col,l*(mk==2?vec3(1.0,0.83,0.6):mk==1?vec3(0.72,0.86,1.0):vec3(0.66,0.93,0.88)),0.8);}
 if(won==1&&!gf){float hw=texelFetch(HW,clamp(ivec2(floor(m+0.5)),ivec2(0),sz-1),0).r;if(hw>-9000.0&&hw<wl){float d=clamp((wl-hw)/3.0,0.0,1.0);col=mix(col,mix(vec3(0.42,0.68,0.92),vec3(0.06,0.27,0.58),d),0.55+0.3*d);}}   // water: cells below the level, deeper = darker
 o=vec4(col,op*ea);}`;
+  // Red–cyan 3D (Wiltshire trial): a second pass. FIN has already drawn the chosen shading (VAT, hillshade, …) into a screen
+  // buffer. This pass shifts that picture sideways by the height above or below the median of the view, and combines the two
+  // eyes with the same Dubois (2001) matrices as the 3D-block anaglyph (three.js AnaglyphEffect).
+  // Red lens on the LEFT eye, cyan on the RIGHT. Ground above the median is closer to someone looking down, so it
+  // comes OUT (crossed disparity): the left eye's picture moves RIGHT and the right eye's moves LEFT. On a mound the
+  // cyan fringe is then on the left edge and the red fringe on the right. halfCss is positive above the median.
+  // asg is +1, or -1 when Invert depth is ticked. The left eye is read from x - asg*halfCss, so with asg +1 a high
+  // point is taken from the left and drawn further right. Horizontal only: no vertical parallax, and the shift is
+  // continuous across tiles.
+  const ANA=HEAD+`uniform sampler2D COL;uniform sampler2D HW;uniform vec2 tl,org;uniform float sc,dpr,ch,aref,ag,amax,slim,asg;
+vec4 atC(ivec2 p){ivec2 sz=textureSize(COL,0);if(p.x<0||p.y<0||p.x>=sz.x||p.y>=sz.y)return vec4(0.0);return texelFetch(COL,p,0);}
+vec3 eyeAt(vec2 frag,vec3 fb){vec2 q=frag-0.5;ivec2 i=ivec2(floor(q));vec2 f=q-floor(q);
+ vec4 a=atC(i),b=atC(i+ivec2(1,0)),c=atC(i+ivec2(0,1)),d=atC(i+ivec2(1,1));
+ float wa=a.a>0.004?(1.0-f.x)*(1.0-f.y):0.0,wb=b.a>0.004?f.x*(1.0-f.y):0.0,wc=c.a>0.004?(1.0-f.x)*f.y:0.0,wd=d.a>0.004?f.x*f.y:0.0,w=wa+wb+wc+wd;
+ if(w<0.001)return fb;return (a.rgb*wa+b.rgb*wb+c.rgb*wc+d.rgb*wd)/w;}
+float hAt(vec2 m){ivec2 sz=textureSize(HW,0);ivec2 i0=ivec2(floor(m));vec2 f=m-floor(m);
+ float s00=texelFetch(HW,clamp(i0,ivec2(0),sz-1),0).r,s10=texelFetch(HW,clamp(i0+ivec2(1,0),ivec2(0),sz-1),0).r;
+ float s01=texelFetch(HW,clamp(i0+ivec2(0,1),ivec2(0),sz-1),0).r,s11=texelFetch(HW,clamp(i0+ivec2(1,1),ivec2(0),sz-1),0).r;
+ if(min(min(s00,s10),min(s01,s11))<-9000.0)return texelFetch(HW,clamp(ivec2(round(m)),ivec2(0),sz-1),0).r;
+ return mix(mix(s00,s10,f.x),mix(s01,s11,f.x),f.y);}
+vec3 dub(float m0,float m1,float m2,float m3,float m4,float m5,float m6,float m7,float m8,vec3 c){
+ return vec3(m0*c.r+m3*c.g+m6*c.b,m1*c.r+m4*c.g+m7*c.b,m2*c.r+m5*c.g+m8*c.b);}
+void main(){vec4 base=texelFetch(COL,ivec2(gl_FragCoord.xy),0);if(base.a<0.004)discard;
+ vec2 css=vec2(gl_FragCoord.x,ch-gl_FragCoord.y)/dpr;vec2 m=(tl+css)/sc-org-0.5;float h=hAt(m),halfCss=0.0;
+ if(h>-9000.0){float raw=ag*(h-aref);
+  float hR=hAt(m+vec2(1.0,0.0)),hL=hAt(m+vec2(-1.0,0.0)),hU=hAt(m+vec2(0.0,1.0)),hD=hAt(m+vec2(0.0,-1.0));
+  if(min(min(hR,hL),min(hU,hD))>-9000.0){float rise=0.5*length(vec2(hR-hL,hU-hD));float deriv=abs(ag)*rise/max(sc,1e-6);if(deriv>slim)raw*=slim/deriv;}
+  halfCss=amax*tanh(raw/max(amax,1e-3))*0.5;}
+ vec3 L=eyeAt(gl_FragCoord.xy+vec2(-asg*halfCss*dpr,0.0),base.rgb);
+ vec3 Rgt=eyeAt(gl_FragCoord.xy+vec2(asg*halfCss*dpr,0.0),base.rgb);
+ vec3 c=dub(0.4561,-0.0400822,-0.0152161,0.500484,-0.0378246,-0.0205971,0.176381,-0.0157589,-0.00546856,L)
+        +dub(-0.0434706,0.378476,-0.0721527,-0.0879388,0.73364,-0.112961,-0.00155529,-0.0184503,1.2264,Rgt);
+ o=vec4(clamp(c,0.0,1.0),base.a);}`;
   function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s}
   const vs=sh(gl.VERTEX_SHADER,VS);
   function prog(fs){const p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
     const u={};const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let k=0;k<n;k++){const a=gl.getActiveUniform(p,k);u[a.name]=gl.getUniformLocation(p,a.name)}return {p,u}}
-  const P={dec:prog(DEC),blur:prog(BLUR),val:prog(VAL),fin:prog(FIN),samp:prog(SAMP)};
+  const P={dec:prog(DEC),blur:prog(BLUR),val:prog(VAL),fin:prog(FIN),samp:prog(SAMP),ana:prog(ANA)};
   gl.bindVertexArray(gl.createVertexArray());
   function tex(w,h,fmt,data){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
     if(fmt==='rgba8')gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,data||null);
@@ -604,7 +638,9 @@ o=vec4(col,op*ea);}`;
     const f=fmt==='ramp'?gl.LINEAR:gl.NEAREST;gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,f);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,f);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t}
   function fbo(t){const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return f}
-  let Hcpu=null,Hmos=null,HmosW=0,HmosH=0,mstpKey=null,T={},rampTex=null,rampName=null,blurKey=null,haveBlur=false,sampTex=null,sampFb=null,sampN=0;
+  let Hcpu=null,Hmos=null,HmosW=0,HmosH=0,mstpKey=null,T={},rampTex=null,rampName=null,blurKey=null,haveBlur=false,sampTex=null,sampFb=null,sampN=0,scr=null,scrW=0,scrH=0;
+  function screenTarget(){const w=cv.width,h=cv.height;if(scr&&scrW===w&&scrH===h)return scr;if(scr){gl.deleteTexture(scr.tex);gl.deleteFramebuffer(scr.fb)}
+    const t=tex(w,h,'rgba8');scr={tex:t,fb:fbo(t)};scrW=w;scrH=h;return scr}
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
   function allocate(w,h){for(const k in T){if(T[k].tex)gl.deleteTexture(T[k].tex);if(T[k].fb)gl.deleteFramebuffer(T[k].fb)}
     T={rgb:{tex:tex(w,h,'rgba8')}};T.w=w;T.h=h;['H','B1','B2'].forEach(k=>{const t=tex(w,h,'r32f');T[k]={tex:t,fb:fbo(t)}});const t=tex(w,h,'rgba32f');T.V={tex:t,fb:fbo(t)};blurKey=null}
@@ -655,7 +691,19 @@ o=vec4(col,op*ea);}`;
       gl.uniform2f(p.u.lc,lensC[0],lensC[1]);gl.uniform1f(p.u.sc,vw.sc);gl.uniform1f(p.u.dpr,dpr);
       gl.uniform1f(p.u.ch,cv.height);gl.uniform1f(p.u.lr,S.ls/2);gl.uniform1f(p.u.lo,lo);gl.uniform1f(p.u.hi,hi);gl.uniform1f(p.u.gm,S.gm);gl.uniform1f(p.u.op,S.op);
       gl.uniform1i(p.u.fs,S.fs?1:0);gl.uniform1i(p.u.mode,S.mode);gl.uniform1i(p.u.dvg,DIVERGING(S.mode)?1:0);gl.uniform1i(p.u.rrc,redRel()?1:0);gl.uniform1i(p.u.msh,isMSRM(S.mode)&&S.msh?1:0);gl.uniform1i(p.u.mrgb,mstpRGB()?1:0);gl.uniform1i(p.u.won,waterOn()?1:0);gl.uniform1f(p.u.wl,S.wl==null?-1e9:S.wl);bindT(2,T.H.tex,p,'HW');bindT(3,T.rgb.tex,p,'TR');gl.useProgram(p.p);gl.uniform1i(p.u.gfb,LC.fallback||LC.seabed?1:0);
-      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.disable(gl.SCISSOR_TEST);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,3)},
+      const present=fb=>{gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,cv.width,cv.height);gl.disable(gl.SCISSOR_TEST);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,3)};
+      if(!anaWant()){present(null);return}
+      const col=screenTarget();
+      gl.bindTexture(gl.TEXTURE_2D,null); // the new target must not stay bound while it is drawn into
+      gl.bindFramebuffer(gl.FRAMEBUFFER,col.fb);
+      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){present(null);return}
+      present(col.fb);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      const a=P.ana;gl.useProgram(a.p);bindT(0,col.tex,a,'COL');bindT(1,T.H.tex,a,'HW');
+      gl.uniform2f(a.u.tl,vw.tl[0]-vw.org[0]*vw.sc,vw.tl[1]-vw.org[1]*vw.sc);gl.uniform2f(a.u.org,0,0);
+      gl.uniform1f(a.u.sc,vw.sc);gl.uniform1f(a.u.dpr,dpr);gl.uniform1f(a.u.ch,cv.height);
+      gl.uniform1f(a.u.aref,anaRef);gl.uniform1f(a.u.ag,anaGain(vw));gl.uniform1f(a.u.amax,ANA_MAX);gl.uniform1f(a.u.slim,ANA_SLIM);gl.uniform1f(a.u.asg,anaSign());
+      present(null)},
+    heights(){return Hcpu?{data:Hcpu,w:HmosW,h:HmosH}:null},
     clear(){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)}
   }}
 // ===== Canvas2D CPU fallback =====
@@ -713,8 +761,16 @@ function makeCPU(){const ctx=cv.getContext('2d');const mc=document.createElement
         else{const ix=Math.round(t*255)*4,f=m===7?0.3+0.7*Vv[k*4+2]:1;R=rb[ix]*f;G=rb[ix+1]*f;B=rb[ix+2]*f;if(m===13&&S.msh){const g=Vv[k*4+2]*255*0.3;R=0.7*R+g;G=0.7*G+g;B=0.7*B+g}}
         if(won){const hw=Hh[(box.y+((k/w)|0))*W+box.x+k%w];if(hw>-9000&&hw<S.wl){const d=Math.min(1,(S.wl-hw)/3),a=0.55+0.3*d;R=R*(1-a)+(107-92*d)*a;G=G*(1-a)+(173-104*d)*a;B=B*(1-a)+(235-87*d)*a}}
         q[k*4]=R;q[k*4+1]=G;q[k*4+2]=B;q[k*4+3]=255}
+      if(anaWant()&&Hh){const src=new Uint8ClampedArray(q);const at=(x,y)=>x<0||y<0||x>=W||y>=Hgt?-9999:Hh[y*W+x];
+        const samp=(x,y)=>{const x0=Math.floor(x),y0=Math.floor(y),fx=x-x0,fy=y-y0;const px=(ix,iy)=>{if(ix<0||iy<0||ix>=w||iy>=h)return null;const o=(iy*w+ix)*4;if(src[o+3]<8)return null;return [src[o],src[o+1],src[o+2]]};
+          let r=0,g=0,b=0,ww=0;const acc=(p,wt)=>{if(p&&wt>0){r+=p[0]*wt;g+=p[1]*wt;b+=p[2]*wt;ww+=wt}};acc(px(x0,y0),(1-fx)*(1-fy));acc(px(x0+1,y0),fx*(1-fy));acc(px(x0,y0+1),(1-fx)*fy);acc(px(x0+1,y0+1),fx*fy);return ww>0.001?[r/ww,g/ww,b/ww]:null};
+        for(let j=0;j<h;j++)for(let i=0;i<w;i++){const o=(j*w+i)*4;if(src[o+3]<8)continue;const mx=box.x+i,my=box.y+j,h0=at(mx,my);if(!(h0>-9000))continue;
+          const hL=at(mx-1,my),hR=at(mx+1,my),hU=at(mx,my-1),hD=at(mx,my+1),ok=hL>-9000&&hR>-9000&&hU>-9000&&hD>-9000;
+          const half=anaHalfMosaic(h0,ok?(hR-hL)*0.5:null,ok?(hD-hU)*0.5:null,vw),sgn=anaSign();const base=[src[o],src[o+1],src[o+2]];
+          const c=anaDubois(samp(i-sgn*half,j)||base,samp(i+sgn*half,j)||base);q[o]=c[0];q[o+1]=c[1];q[o+2]=c[2]}}
       ox.putImageData(im,0,0);ctx.save();ctx.scale(cvDpr,cvDpr);if(!S.fs){ctx.beginPath();ctx.arc(lensC[0],lensC[1],S.ls/2,0,Math.PI*2);ctx.clip()}
       ctx.globalAlpha=S.op;ctx.imageSmoothingEnabled=vw.sc<1;ctx.translate(-vw.tl[0],-vw.tl[1]);ctx.scale(vw.sc,vw.sc);ctx.drawImage(oc,vw.org[0]+box.x,vw.org[1]+box.y);ctx.restore()},
+    heights(){return Hh?{data:Hh,w:W,h:Hgt}:null},
     clear(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height)}}}
 
 // Start-up check (17 Nov 2026): 65 unique 1/64 m heights around 158.3125 m are uploaded to an
@@ -803,6 +859,35 @@ if(!R){try{R=makeCPU();if(!cv.getContext('2d'))throw new Error('no 2d')}catch(e)
   else{const nop=()=>{};R={kind:'none',newMosaic:nop,putTile:nop,decode:nop,compute:nop,readBox:()=>null,sample:()=>null,draw:nop,clear:nop};
     msg('This browser cannot draw the LiDAR (no WebGL or canvas). The background map, Go to and records still work; try an up-to-date Chrome, Firefox, Safari or Samsung Internet.',0)}}
 window.__lens={layersCtl,bases:{BASES,baseById,set:id=>{if(!baseById[id]||id===S.base)return;map.removeLayer(baseById[S.base]);S.base=id;baseById[id].addTo(map);map.fire('baselayerchange',{layer:baseById[id]})}},country:()=>CT?ctryName():(LC.layerCountry||'england'),renderer:()=>R.kind,heightTest:()=>heightTest,stretch:()=>lastStretch,S,map,CFG,LC,msg,lensState:()=>({c:lensC.slice(),ls:S.ls,fs:S.fs})};
+// ---------- red–cyan 3D (config anaglyph:true; Wiltshire trial) ----------
+// Parallax is true height, in CSS pixels, about the median height of the view, so the ground sits at the screen.
+// ag = (eye gap / viewing distance) * exaggeration * screen scale / metres per pixel. 0.105 is 63 mm eyes at 600 mm.
+// The tanh cap (ANA_MAX CSS px of total disparity) keeps Silbury fusable. ANA_SLIM stops a cliff from folding the picture
+// (each eye's shift may change by at most half of that per screen pixel). ad 2 is "Medium" (30×).
+let anaRef=null,anaSuspend=false,anaN=0,anaErr='';
+const ANA_MAX=28,ANA_SLIM=1.5,ANA_K=0.105;
+const ANA_DL=[0.4561,-0.0400822,-0.0152161,0.500484,-0.0378246,-0.0205971,0.176381,-0.0157589,-0.00546856];
+const ANA_DR=[-0.0434706,0.378476,-0.0721527,-0.0879388,0.73364,-0.112961,-0.00155529,-0.0184503,1.2264];
+function anaExag(){return Math.max(0.5,Math.min(4,S.ad))*15}
+function anaGain(vw){return ANA_K*anaExag()*vw.sc/Math.max(vw.mpp,1e-3)}
+function anaWant(){return !!(LC.anaglyph&&S.ana&&!anaSuspend&&anaRef!=null&&isFinite(anaRef))}
+function anaSign(){return S.ainv?-1:1}
+function anaDepthName(v){v=+v;return v<1.25?'Low':v<2.75?'Medium':'Strong'}
+function anaHalfMosaic(h,hx,hy,vw){let raw=anaGain(vw)*(h-anaRef);
+  if(hx!=null){const deriv=Math.abs(anaGain(vw))*Math.hypot(hx,hy)/Math.max(vw.sc,1e-6);if(deriv>ANA_SLIM)raw*=ANA_SLIM/deriv}
+  return ANA_MAX*Math.tanh(raw/ANA_MAX)*0.5/Math.max(vw.sc,1e-6)}
+function anaDubois(L,R){const u=c=>[c[0]/255,c[1]/255,c[2]/255];
+  const mul=(m,c)=>[m[0]*c[0]+m[3]*c[1]+m[6]*c[2],m[1]*c[0]+m[4]*c[1]+m[7]*c[2],m[2]*c[0]+m[5]*c[1]+m[8]*c[2]];
+  const a=mul(ANA_DL,u(L)),b=mul(ANA_DR,u(R));return [0,1,2].map(i=>Math.max(0,Math.min(255,Math.round((a[i]+b[i])*255))))}
+function updateAnaRef(box){if(!LC.anaglyph||!S.ana||!R||typeof R.heights!=='function')return;
+  if((drag||viewBusy||shadeBusy)&&anaRef!=null)return;
+  const H=R.heights();if(!H||!H.data){anaRef=null;anaN=0;anaErr='no heights';return}
+  const step=Math.max(1,Math.round(Math.sqrt(Math.max(1,box.w*box.h)/2400))),hs=[];
+  for(let j=0;j<box.h;j+=step){const y=box.y+j;if(y<0||y>=H.h)continue;const row=y*H.w;
+    for(let i=0;i<box.w;i+=step){const x=box.x+i;if(x<0||x>=H.w)continue;const v=H.data[row+x];if(v>-9000)hs.push(v)}}
+  anaN=hs.length;anaErr='';if(hs.length<16){anaRef=null;return}
+  hs.sort((a,b)=>a-b);anaRef=hs[(hs.length-1)>>1]}
+function redrawPlain(){if(!LC.anaglyph||!S.ana||!mosaicReady||!MZ||lastLo==null)return false;anaSuspend=true;try{R.draw(view(),lastLo,lastHi)}finally{anaSuspend=false}return true}
 // ---------- render loop ----------
 let cvDpr=1,mosaicReady=false,pending=false,lastStretch=null;
 function resizeCanvas(){cvDpr=Math.min(2,window.devicePixelRatio||1);const [w,h]=mapSize();cv.style.width=w+'px';cv.style.height=h+'px';cv.width=Math.round(w*cvDpr);cv.height=Math.round(h*cvDpr)}
@@ -920,7 +1005,7 @@ function waterStats(box){if(!S.fs||!S.wat||!R.sampleH)return;if(!drawOnly||!wate
 function render(){pending=false;if(R.kind==='none')return;if(!mosaicReady||!MZ){R.clear();return}const vw=view();const box=lensBox(vw);
   const defer=((isHeavy(S.mode)||isMSTP(S.mode))&&(viewBusy||drag)||drawOnly)&&computedMode===S.mode&&lastLo!=null;
   if(!defer){R.compute(MZ,vw,box);if(isMSTP(S.mode)){const lg=$('modelegend');if(lg)lg.textContent=mstpLegend()}const sh=stretch(vw,box);lastLo=sh[0];lastHi=sh[1];computedMode=S.mode}
-  if(lastLo==null)return;R.draw(vw,lastLo,lastHi);waterStats(box);drawOnly=false;
+  if(lastLo==null)return;updateAnaRef(box);R.draw(vw,lastLo,lastHi);waterStats(box);drawOnly=false;
   $('about').dataset.range=lastLo.toFixed(3)+' … '+lastHi.toFixed(3);
   const rr=$('rangeread');if(rr)rr.textContent=isCVAT(S.mode)&&!S.va?('Fixed scale, as published: '+fmtN(lastLo)+' … '+fmtN(lastHi)):S.auto||isCVAT(S.mode)?('On screen, 2–98%: '+fmtN(lastLo)+' … '+fmtN(lastHi)):(DIVERGING(S.mode)?'Manual range. Colours still meet at zero.':'Manual range for this view.')}
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render)}}
@@ -944,6 +1029,7 @@ function syncUI(){paintPresets();ctl.forEach(([k,u])=>{const e=$(k);if(e)e.value
   $('sunbox').style.display=(S.mode===0||S.mode===1||S.mode===5||S.mode===7)?'':'none';$('radbox').style.display=(isLRM(S.mode)||isHeavy(S.mode))&&!isCVAT(S.mode)?'':'none';if($('ve'))$('ve').disabled=trueHeights(S.mode);document.querySelectorAll('#modeparams .mp').forEach(b=>{b.hidden=+b.dataset.m!==S.mode});
   $('ramp').disabled=S.mode===5||S.mode===6;{const ro=document.querySelector('#ramp option[value="redrel"]');if(ro){ro.hidden=ro.disabled=!isOD(S.mode)}}{const so=document.querySelector('#ramp option[value="scales"]');if(so){so.hidden=so.disabled=!isMSTP(S.mode)}}if($('mts'))$('mts').disabled=mstpRGB();if($('ct'))$('ct').disabled=!S.auto&&!isCVAT(S.mode);const man=$('manrange');if(man)man.hidden=!!S.auto||isCVAT(S.mode);
   {const vr=$('viewreset');if(vr)vr.disabled=atViewDef()}
+  if($('ana')){$('ana').checked=!!S.ana;const box=$('anaset');if(box)box.hidden=!S.ana;const ad=$('ad');if(ad&&document.activeElement!==ad)ad.value=S.ad;const av=$('adv');if(av)av.textContent=anaDepthName(S.ad);if($('ainv'))$('ainv').checked=!!S.ainv}
   const lg=$('modelegend');if(lg){const t=MODE_LEGEND[S.mode];lg.textContent=isMSTP(S.mode)?mstpLegend():(t||'');lg.hidden=!t}
   if(!S.auto&&!isCVAT(S.mode)&&$('rlo')&&document.activeElement!==$('rlo')&&document.activeElement!==$('rhi')){const b=manual[S.mode]||MODE_RANGE[S.mode]||[0,1];$('rlo').value=b[0];$('rhi').value=b[1]}}
 ctl.forEach(([k,u,f])=>{const e=$(k);const on=()=>{const pm=S.mode;S[k]=f(e.value);if(k==='mode'&&S.mode!==pm){keepView(pm);loadView(S.mode)}if(k==='ls')placeLens();if(MP.some(q=>q[0]===k))scheduleMosaic();syncUI();requestRender();saveHashSoon()};e.addEventListener('input',on);e.addEventListener('change',on)});
@@ -956,6 +1042,16 @@ $('fs').onchange=e=>{S.fs=e.target.checked;$('waterbox').hidden=!S.fs;placeLens(
 $('wat').onchange=e=>{S.wat=e.target.checked;$('wl').disabled=!S.wat;if(!S.wat){$('wlv').textContent='';$('wlread').textContent=''}waterH=null;requestRender();saveHashSoon()};
 $('wl').oninput=e=>{S.wl=+e.target.value;drawOnly=true;requestRender();saveHashSoon()};
 $('sm').onchange=e=>{S.sm=e.target.checked;setSM(S.sm);saveHashSoon()};
+if(LC.anaglyph&&$('presets')){const box=document.createElement('div');box.id='anabox';box.style.margin='6px 0 2px';
+  box.innerHTML='<label style="margin:0" title="Live red–cyan stereo from the LiDAR heights, on top of the current view. Red lens on the left eye, cyan on the right: banks and mounds come out of the screen, ditches sink in."><input type="checkbox" id="ana"> Red–cyan 3D</label><div id="anaset" hidden><label for="ad">3D depth <span class="v" id="adv"></span></label><div style="display:flex;align-items:center;gap:8px"><input type="range" id="ad" min="0.5" max="4" step="0.5" title="How strongly the heights come out of the screen: low, medium or strong." style="flex:1;min-width:0;width:auto"><label for="ainv" style="display:flex;align-items:center;gap:4px;margin:0;flex:none;white-space:nowrap;font-size:12px" title="Swap the depth. Leave this off with the red lens on the left eye. Tick it for cyan-left glasses, or if you want hollows to come forward."><input type="checkbox" id="ainv"> Invert depth</label></div><small id="anahint" style="display:block;color:#374151;margin:2px 0 4px">Red lens on left eye.</small></div>';
+  $('presets').after(box);
+  $('ana').onchange=e=>{S.ana=e.target.checked;if(!S.ana)anaRef=null;drawOnly=true;syncUI();requestRender();saveHashSoon()};
+  $('ad').addEventListener('input',e=>{S.ad=+e.target.value;drawOnly=true;syncUI();requestRender();saveHashSoon()});
+  $('ainv').onchange=e=>{S.ainv=e.target.checked;drawOnly=true;syncUI();requestRender();saveHashSoon()};
+  const hp=document.createElement('p');hp.id='anahelp';hp.innerHTML='<b>Red–cyan 3D</b>, under Visualisation, turns the LiDAR into a live stereo picture of the ground. <b>Red lens on left eye.</b> Raised ground comes out of the screen and ditches sink back. 3D depth sets how strong that is. Invert depth swaps it.';
+  const help=$('help');if(help)help.appendChild(hp);
+  const ab=document.createElement('div');ab.id='anaabout';ab.style.marginTop='6px';ab.innerHTML='<b>Red–cyan 3D.</b> The sideways shift is the height above or below the median height in the view (so the ground sits at the screen), capped so a hill stays comfortable to look at. Red lens on the left eye, cyan on the right: higher ground comes forward. Colour mixing uses the same Dubois (2001) matrices as the red–cyan tick in the 3D view. The shift is horizontal only.';
+  if($('about'))$('about').appendChild(ab)}
 function resetDefaults(){clearTimeout(hT);flip=null;const keep={base:S.base,sm:S.sm};Object.assign(S,DEF,keep);S.ramp=P0.ramp||MODE_RAMP[S.mode];Object.assign(S,presetLook(P0));for(const k of Object.keys(manual))delete manual[k];for(const k of Object.keys(viewSet))delete viewSet[k];
   const [w,h]=mapSize();S.ls=Math.min(DEF.ls,Math.max(150,Math.min(w,h)-40));lensC=defaultLensC();placeLens();syncUI();requestRender();
   try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}suppressHash=true;setTimeout(()=>{suppressHash=false},400);msg('Settings reset to defaults',1800)}
@@ -983,7 +1079,7 @@ window.__lens.flipState=()=>({on:!!flip,usesSun:usesSun(S.mode)});
 // ---------- share hash ----------
 function hashStr(){const c=map.getCenter(),ll=map.containerPointToLatLng(lensC);const p=new URLSearchParams();
   p.set('c',c.lat.toFixed(5)+','+c.lng.toFixed(5)+','+map.getZoom());p.set('l',ll.lat.toFixed(5)+','+ll.lng.toFixed(5));
-  ['mode','az','el','ve','rad','ct','gm','op','ls'].forEach(k=>p.set(k,S[k]));MP.forEach(([k,,m])=>{if(S.mode===m)p.set(k,S[k])});if(S.mode===13&&S.msh)p.set('msh',1);if(S.wat&&S.wl!=null){p.set('wat',1);p.set('wl',S.wl.toFixed(1))}p.set('ramp',S.ramp);p.set('auto',S.auto?1:0);if(S.va)p.set('va',1);if(!S.auto&&manual[S.mode]){p.set('mlo',fmtN(manual[S.mode][0]));p.set('mhi',fmtN(manual[S.mode][1]))}p.set('fs',S.fs?1:0);p.set('sm',S.sm?1:0);p.set('base',S.base);{const pk=presetKey();if(pk)p.set('p',pk)}if(window.__lensHashExtra)window.__lensHashExtra(p);return p.toString()}
+  ['mode','az','el','ve','rad','ct','gm','op','ls'].forEach(k=>p.set(k,S[k]));MP.forEach(([k,,m])=>{if(S.mode===m)p.set(k,S[k])});if(S.mode===13&&S.msh)p.set('msh',1);if(S.wat&&S.wl!=null){p.set('wat',1);p.set('wl',S.wl.toFixed(1))}p.set('ramp',S.ramp);p.set('auto',S.auto?1:0);if(S.va)p.set('va',1);if(!S.auto&&manual[S.mode]){p.set('mlo',fmtN(manual[S.mode][0]));p.set('mhi',fmtN(manual[S.mode][1]))}p.set('fs',S.fs?1:0);p.set('sm',S.sm?1:0);p.set('base',S.base);if(LC.anaglyph&&S.ana){p.set('an','1');p.set('ad',String(S.ad));if(S.ainv)p.set('ai','1')}{const pk=presetKey();if(pk)p.set('p',pk)}if(window.__lensHashExtra)window.__lensHashExtra(p);return p.toString()}
 let suppressHash=false;function saveHash(){if(suppressHash)return;try{history.replaceState(null,'','#'+hashStr())}catch(e){}}
 let hT=null;function saveHashSoon(){clearTimeout(hT);hT=setTimeout(saveHash,300)}
 $('share').onclick=()=>{saveHash();const u=location.href;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>msg(LC.private===true?'Link copied (the site still needs the password)':'Link copied',2500),()=>{prompt('Copy this link:',u)})};
@@ -1048,6 +1144,6 @@ if(LC.fallback&&LC.fallback.about){const c=document.createElement('div');c.id='f
 if(LC.seabed&&LC.seabed.about){const c=document.createElement('div');c.id='sbabout';c.style.marginTop='6px';c.innerHTML=LC.seabed.about;$('about').appendChild(c)}
 if(LC.creditsFull){const c=document.createElement('div');c.className='credits';c.style.marginTop='6px';c.innerHTML='<b>Credits.</b> '+LC.creditsFull;$('about').appendChild(c)}
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a.credlink');if(!a)return;e.preventDefault();$('panel').classList.remove('hide');const d=$('about').closest('details');if(d)d.open=true;placeLens();requestRender();setTimeout(()=>$('about').scrollIntoView({block:'nearest',behavior:'smooth'}),50)});
-Object.assign(window.__lens,{PRESETS,presetKey,applyPreset,paintPresets,flipSun,H0,saveHashSoon,RAMPS,syncUI,placeLens,requestRender,resetLens:()=>{lensC=defaultLensC();placeLens();requestRender()},setLensC:(x,y)=>{if(!isFinite(x)||!isFinite(y))return;lensC=[x,y];placeLens();requestRender()},tileData,heightAt,gemHeightAt,seaDepthAt,setTool,tool:()=>tool,toolHooks,profPts:()=>profPts.length,profShown:()=>$('prof').style.display==='block'&&!!profLine,updateToolButtons});
+Object.assign(window.__lens,{PRESETS,presetKey,applyPreset,paintPresets,flipSun,H0,saveHashSoon,RAMPS,syncUI,placeLens,requestRender,redrawPlain,anaglyph:()=>({enabled:!!LC.anaglyph,on:!!S.ana,depth:S.ad,name:anaDepthName(S.ad),invert:!!S.ainv,ref:anaRef,n:anaN,err:anaErr}),resetLens:()=>{lensC=defaultLensC();placeLens();requestRender()},setLensC:(x,y)=>{if(!isFinite(x)||!isFinite(y))return;lensC=[x,y];placeLens();requestRender()},tileData,heightAt,gemHeightAt,seaDepthAt,setTool,tool:()=>tool,toolHooks,profPts:()=>profPts.length,profShown:()=>$('prof').style.display==='block'&&!!profLine,updateToolButtons});
 resizeCanvas();syncUI();if(S.sm)setSM(true);buildMosaic();
 })();
