@@ -80,9 +80,13 @@ function zeroArea(d, W, Hh) {
 const BLOCK_PX = 512, ENG = { e0: 80000, n0: 0, e1: 660000, n1: 660000 }, WALES = { e0: 164993, n0: 164000, e1: 356007, n1: 397000 };
 async function block(r, bx, by, st) {
   const S = BLOCK_PX * r, x0 = bx * S - r, x1 = bx * S + S + r, y0 = by * S - r, y1 = by * S + S + r;
-  const get = async path => { for (let t = 0; t < 3; t++) { const res = await EW.relay(`${path}?r=${r}&bx=${bx}&by=${by}&f=cm`);
-      if (res.ok) { const ab = await res.arrayBuffer(); st.bytes += ab.byteLength; return ab } if (res.status !== 429 && res.status < 500) return null;
-      await new Promise(q => setTimeout(q, 800 * (t + 1))) } throw new Error('relay busy') };
+  if (x1 < ENG.e0 || x0 > ENG.e1 || y1 < ENG.n0 || y0 > ENG.n1) return null;
+  const get = async path => { let lastStatus = 0; for (let t = 0; t < 3; t++) { const res = await EW.relay(`${path}?r=${r}&bx=${bx}&by=${by}&f=cm`);
+      if (res.ok) { const ab = await res.arrayBuffer(); st.bytes += ab.byteLength; return ab }
+      lastStatus = res.status;
+      if (res.status !== 429 && res.status < 500) { st.err = true; throw new Error('relay ' + res.status) }
+      await new Promise(q => setTimeout(q, 800 * (t + 1))) }
+    st.err = true; throw new Error('relay ' + (lastStatus || 'busy')) };
   const dec = async (ab, zeroIsNoData) => { if (!ab) return null; const t = isCm(ab) ? await readCm(ab) : await readTiff(ab); let any = false;
     const Z = zeroIsNoData ? zeroArea(t.data, t.W, t.H) : null;
     for (let i = 0; i < t.data.length; i++) { const v = t.data[i]; if (!(v > -1000) || (Z && v === 0 && Z[i])) t.data[i] = NaN; else any = true }
@@ -103,6 +107,7 @@ export async function ewTile(z, x, y, st = { bytes: 0 }) {
   const S = BLOCK_PX * r, blocks = new Map(), list = [];
   for (let bx = Math.floor(eMin / S); bx <= Math.floor(eMax / S); bx++) for (let by = Math.floor(nMin / S); by <= Math.floor(nMax / S); by++) list.push([bx, by]);
   await Promise.all(list.map(([bx, by]) => block(r, bx, by, st).then(b => blocks.set(bx + '/' + by, b))));
+  if (st.err) throw new Error('incomplete block set');
   const px = new Uint8Array(256 * 256 * 4); let any = false;
   for (let py = 0; py < 256; py++) { const gy = (py + 0.5) / 256 * G, j = Math.min(G - 1, Math.floor(gy)), ty = gy - j;
     for (let pxl = 0; pxl < 256; pxl++) { const gx = (pxl + 0.5) / 256 * G, i = Math.min(G - 1, Math.floor(gx)), tx = gx - i, k = j * (G + 1) + i;

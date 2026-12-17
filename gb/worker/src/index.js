@@ -189,10 +189,11 @@ async function tileCache(request, env, url, ctx) {
   if (o) return new Response(request.method === "HEAD" ? null : o.body, { headers: { ...H0, "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", "X-TC": "r2" } });
   if (env.TC_BUILD !== "1") return new Response(null, { status: 404, headers: { ...H0, "Cache-Control": "no-store", "X-TC": "miss" } });
   const ip = request.headers.get("CF-Connecting-IP") || "anon";
-  if (!tcLimit(ip, Number(env.TC_PER_MIN || 120))) return new Response(null, { status: 429, headers: { ...H0, "Retry-After": "30", "X-TC": "busy" } });
+  if (!tcLimit(ip, Number(env.TC_PER_MIN || 120))) return new Response(null, { status: 429, headers: { ...H0, "Cache-Control": "no-store", "Retry-After": "30", "X-TC": "busy" } });
   const t0 = Date.now(), b = await tcBuild(env, cc, z, x, y);
   if (!b) return new Response(null, { status: 404, headers: { ...H0, "Cache-Control": "no-store", "X-TC": "none" } });
-  if (b.err) return new Response(null, { status: 503, headers: { ...H0, "Retry-After": "5", "X-TC": "build-error" } });
+  if (b.err) return new Response(null, { status: 503, headers: { ...H0, "Cache-Control": "no-store", "Retry-After": "5", "X-TC": "build-error" } });
+  if (b.partial) return new Response(b.png, { headers: { ...H0, "Content-Type": "image/png", "Cache-Control": "no-store", "X-TC": "partial", "X-Country": cc, "X-Ms": String(Date.now() - t0) } });
   const full = await tcFull(env);
   if (!full) ctx.waitUntil(env.LENS_BUCKET.put(key, b.png, { httpMetadata: { contentType: "image/png" }, customMetadata: { by: "worker", at: new Date().toISOString(), bytes: String(b.bytes) }, onlyIf: { etagDoesNotMatch: "*" } }).catch(() => {}));
   return new Response(b.png, { headers: { ...H0, "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", "X-TC": full ? "built-not-stored-cache-full" : "built", "X-Country": cc, "X-Ms": String(Date.now() - t0) } });
@@ -231,9 +232,10 @@ async function tcBuild(env, cc, z, x, y) {
   }
   ewInit({ grid: () => env.LENS_BUCKET.get("gb-live-test/data/ostn_grid.json").then(o => o ? o.json() : null).catch(() => null),
     relay: path => env.RELAY.fetch(new Request("https://relay" + path, { headers: { "User-Agent": "lidar-lens-gb worker" } })) });
-  const st = { bytes: 0 }; let px; try { px = await ewTile(z, x, y, st) } catch (e) { return { err: true } }
+  const st = { bytes: 0, err: false }; let px; try { px = await ewTile(z, x, y, st) } catch (e) { return { err: true } }
+  if (st.err) return { err: true };
   if (!px) return null;
-  return { png: await pngRGBA(px), bytes: st.bytes };
+  return { png: await pngRGBA(px), bytes: st.bytes, partial: !!st.partial };
 }
 // size of the Worker-built cache: a scheduled full R2 list of tc/w1/ and tc/w2/ (TC_WS, resumable across runs), never an in-memory guess.
 // byCountry keys are "w1/sco", "w2/eng" etc. n and bytes (the TC_MAX_BYTES cap) count only tiles still read: w1/sco and w2/*; the old w1/eng and w1/wal
