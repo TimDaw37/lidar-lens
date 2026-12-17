@@ -22,6 +22,7 @@ window.LENS_CONFIG={
   areaName:'Britain and Ireland',
   private:false,
   repoUrl:'https://github.com/TimDaw37/lidar-lens',
+  anaglyph:true,                                   // 17 Dec 2026 (Tim: push straight to lidarlens.sarsen.org): live red–cyan 3D on the Great Britain lens, as on Wiltshire
   geographApi:'api/geograph',
   ewLow:{minzoom:11},   // (t2178u, live 13 Nov 2026 t2183u) England and Wales LiDAR zoomed out: live from zoom 11 (32 m blocks), zoom 8-10 from a small overview built once from 64 m blocks (gb/ewov/)
   live:{minzoom:6},   // per-country below (all of GB from zoom 6: overview tiles at 6-10, England/Wales live from 11, Scotland live 14-17)                              // the worker makes tiles from zoom 13 (keep in step with MINZ in live-sw.js)
