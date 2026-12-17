@@ -35,7 +35,7 @@ const PRESETS=LC.presets||{
   hillshade:{name:'Hillshade',short:'Hill\u00adshade',tip:'Single sun from the north-west (315\u00b0), 45\u00b0 up: the traditional view',mode:0,az:315,el:45,ve:1,rad:10,ct:1,ramp:'grey'}};
 const PKEYS=['mode','az','el','ve','rad','ramp'];
 const P0=PRESETS.vat||PRESETS.overview||PRESETS[Object.keys(PRESETS)[0]];   // opening view: Combined VAT (Tim, 10 Dec 2026, live-test trial); the old Overview hillshade stays a preset and in the mode list
-const DEF={va:false,ld0:10,ld1:20,ldh:1.7,mf0:0,mf1:20,mx:2,msh:false,mtl:1.2,mts:0,wat:false,wl:null,mode:P0.mode,az:P0.az,el:P0.el,ve:P0.ve,rad:P0.rad,ramp:P0.ramp,auto:true,ct:1,gm:1,op:1,ls:340,fs:false,sm:false,base:'sat',ana:false,ad:2};
+const DEF={va:false,ld0:10,ld1:20,ldh:1.7,mf0:0,mf1:20,mx:2,msh:false,mtl:1.2,mts:0,wat:false,wl:null,mode:P0.mode,az:P0.az,el:P0.el,ve:P0.ve,rad:P0.rad,ramp:P0.ramp,auto:true,ct:1,gm:1,op:1,ls:340,fs:false,sm:false,base:'sat',ana:false,ad:2,ainv:false};
 const MODE_RAMP={0:'grey',1:'grey',2:'greyinv',3:'rdbu',4:'grey',5:'grey',6:'rdbu',7:'rdbu',8:'grey',9:'grey',10:'grey',11:'grey',12:'grey',13:'grey',14:'scales'};
 const MODE_RANGE={0:[0,1],1:[0.2,1],2:[0,35],3:[-0.5,0.5],4:[0.8,1],5:[0,30],6:[-0.5,0.5],7:[-0.5,0.5],8:[65,90],9:[65,90],10:[0,1],11:[-15,15],12:[2,14],13:[-0.3,0.3],14:[0,1]};
 const DIVERGING=m=>m===3||m===6||m===7||m===11||m===13;   // centred on zero, symmetric auto-contrast
@@ -132,7 +132,7 @@ window.addEventListener('hashchange',()=>location.reload());   // a link pasted 
 if(H0.ct===undefined&&H0.gm===undefined){const L0=lookOf(S.mode);S.ct=L0.ct;S.gm=L0.gm}
 if(H0.ramp)S.ramp=H0.ramp; else S.ramp=MODE_RAMP[S.mode];
 if(H0.auto!==undefined)S.auto=H0.auto==='1'; if(H0.va!==undefined)S.va=H0.va==='1';if(H0.wat!==undefined)S.wat=H0.wat==='1';if(H0.wl!==undefined&&!isNaN(+H0.wl))S.wl=+H0.wl;if(H0.msh!==undefined)S.msh=H0.msh==='1'; if(H0.fs!==undefined)S.fs=H0.fs==='1'; if(H0.sm!==undefined)S.sm=H0.sm==='1'; if(H0.base)S.base=H0.base;
-if(LC.anaglyph){if(H0.an==='1')S.ana=true;if(H0.ad!==undefined&&!isNaN(+H0.ad))S.ad=Math.min(4,Math.max(0.5,+H0.ad))}
+if(LC.anaglyph){if(H0.an==='1')S.ana=true;if(H0.ad!==undefined&&!isNaN(+H0.ad))S.ad=Math.min(4,Math.max(0.5,+H0.ad));if(H0.ai==='1')S.ainv=true}
 const manual={}; // per-mode display range when auto contrast is off
 // Each view keeps its own look (release 6, Tim 11 Nov 2026): Contrast, Gamma, colour ramp and auto contrast are remembered per
 // visualisation for this visit. A view opens with its own default the first time and with the user's own setting when they come
@@ -595,11 +595,13 @@ o=vec4(col,op*ea);}`;
   // Red–cyan 3D (Wiltshire trial): a second pass. FIN has already drawn the chosen shading (VAT, hillshade, …) into a screen
   // buffer. This pass shifts that picture sideways by the height above or below the median of the view, and combines the two
   // eyes with the same Dubois (2001) matrices as the 3D-block anaglyph (three.js AnaglyphEffect).
-  // Sign, checked on Silbury in Combined VAT (a dark mound on a lighter field). Red lens on the LEFT eye, cyan on the RIGHT:
-  // the mound must come OUT, which puts the red fringe on the left side of the mound and the cyan fringe on the right.
-  // halfCss > 0 samples the left eye from the right and the right eye from the left. The shift is horizontal only, from a
-  // bilinear height, so there is no vertical parallax and a tile boundary cannot open a new seam.
-  const ANA=HEAD+`uniform sampler2D COL;uniform sampler2D HW;uniform vec2 tl,org;uniform float sc,dpr,ch,aref,ag,amax,slim;
+  // Red lens on the LEFT eye, cyan on the RIGHT. Ground above the median is closer to someone looking down, so it
+  // comes OUT (crossed disparity): the left eye's picture moves RIGHT and the right eye's moves LEFT. On a mound the
+  // cyan fringe is then on the left edge and the red fringe on the right. halfCss is positive above the median.
+  // asg is +1, or -1 when Invert depth is ticked. The left eye is read from x - asg*halfCss, so with asg +1 a high
+  // point is taken from the left and drawn further right. Horizontal only: no vertical parallax, and the shift is
+  // continuous across tiles.
+  const ANA=HEAD+`uniform sampler2D COL;uniform sampler2D HW;uniform vec2 tl,org;uniform float sc,dpr,ch,aref,ag,amax,slim,asg;
 vec4 atC(ivec2 p){ivec2 sz=textureSize(COL,0);if(p.x<0||p.y<0||p.x>=sz.x||p.y>=sz.y)return vec4(0.0);return texelFetch(COL,p,0);}
 vec3 eyeAt(vec2 frag,vec3 fb){vec2 q=frag-0.5;ivec2 i=ivec2(floor(q));vec2 f=q-floor(q);
  vec4 a=atC(i),b=atC(i+ivec2(1,0)),c=atC(i+ivec2(0,1)),d=atC(i+ivec2(1,1));
@@ -618,8 +620,8 @@ void main(){vec4 base=texelFetch(COL,ivec2(gl_FragCoord.xy),0);if(base.a<0.004)d
   float hR=hAt(m+vec2(1.0,0.0)),hL=hAt(m+vec2(-1.0,0.0)),hU=hAt(m+vec2(0.0,1.0)),hD=hAt(m+vec2(0.0,-1.0));
   if(min(min(hR,hL),min(hU,hD))>-9000.0){float rise=0.5*length(vec2(hR-hL,hU-hD));float deriv=abs(ag)*rise/max(sc,1e-6);if(deriv>slim)raw*=slim/deriv;}
   halfCss=amax*tanh(raw/max(amax,1e-3))*0.5;}
- vec3 L=eyeAt(gl_FragCoord.xy+vec2(halfCss*dpr,0.0),base.rgb);
- vec3 Rgt=eyeAt(gl_FragCoord.xy+vec2(-halfCss*dpr,0.0),base.rgb);
+ vec3 L=eyeAt(gl_FragCoord.xy+vec2(-asg*halfCss*dpr,0.0),base.rgb);
+ vec3 Rgt=eyeAt(gl_FragCoord.xy+vec2(asg*halfCss*dpr,0.0),base.rgb);
  vec3 c=dub(0.4561,-0.0400822,-0.0152161,0.500484,-0.0378246,-0.0205971,0.176381,-0.0157589,-0.00546856,L)
         +dub(-0.0434706,0.378476,-0.0721527,-0.0879388,0.73364,-0.112961,-0.00155529,-0.0184503,1.2264,Rgt);
  o=vec4(clamp(c,0.0,1.0),base.a);}`;
@@ -699,7 +701,7 @@ void main(){vec4 base=texelFetch(COL,ivec2(gl_FragCoord.xy),0);if(base.a<0.004)d
       const a=P.ana;gl.useProgram(a.p);bindT(0,col.tex,a,'COL');bindT(1,T.H.tex,a,'HW');
       gl.uniform2f(a.u.tl,vw.tl[0]-vw.org[0]*vw.sc,vw.tl[1]-vw.org[1]*vw.sc);gl.uniform2f(a.u.org,0,0);
       gl.uniform1f(a.u.sc,vw.sc);gl.uniform1f(a.u.dpr,dpr);gl.uniform1f(a.u.ch,cv.height);
-      gl.uniform1f(a.u.aref,anaRef);gl.uniform1f(a.u.ag,anaGain(vw));gl.uniform1f(a.u.amax,ANA_MAX);gl.uniform1f(a.u.slim,ANA_SLIM);
+      gl.uniform1f(a.u.aref,anaRef);gl.uniform1f(a.u.ag,anaGain(vw));gl.uniform1f(a.u.amax,ANA_MAX);gl.uniform1f(a.u.slim,ANA_SLIM);gl.uniform1f(a.u.asg,anaSign());
       present(null)},
     heights(){return Hcpu?{data:Hcpu,w:HmosW,h:HmosH}:null},
     clear(){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)}
@@ -764,8 +766,8 @@ function makeCPU(){const ctx=cv.getContext('2d');const mc=document.createElement
           let r=0,g=0,b=0,ww=0;const acc=(p,wt)=>{if(p&&wt>0){r+=p[0]*wt;g+=p[1]*wt;b+=p[2]*wt;ww+=wt}};acc(px(x0,y0),(1-fx)*(1-fy));acc(px(x0+1,y0),fx*(1-fy));acc(px(x0,y0+1),(1-fx)*fy);acc(px(x0+1,y0+1),fx*fy);return ww>0.001?[r/ww,g/ww,b/ww]:null};
         for(let j=0;j<h;j++)for(let i=0;i<w;i++){const o=(j*w+i)*4;if(src[o+3]<8)continue;const mx=box.x+i,my=box.y+j,h0=at(mx,my);if(!(h0>-9000))continue;
           const hL=at(mx-1,my),hR=at(mx+1,my),hU=at(mx,my-1),hD=at(mx,my+1),ok=hL>-9000&&hR>-9000&&hU>-9000&&hD>-9000;
-          const half=anaHalfMosaic(h0,ok?(hR-hL)*0.5:null,ok?(hD-hU)*0.5:null,vw);const base=[src[o],src[o+1],src[o+2]];
-          const c=anaDubois(samp(i+half,j)||base,samp(i-half,j)||base);q[o]=c[0];q[o+1]=c[1];q[o+2]=c[2]}}
+          const half=anaHalfMosaic(h0,ok?(hR-hL)*0.5:null,ok?(hD-hU)*0.5:null,vw),sgn=anaSign();const base=[src[o],src[o+1],src[o+2]];
+          const c=anaDubois(samp(i-sgn*half,j)||base,samp(i+sgn*half,j)||base);q[o]=c[0];q[o+1]=c[1];q[o+2]=c[2]}}
       ox.putImageData(im,0,0);ctx.save();ctx.scale(cvDpr,cvDpr);if(!S.fs){ctx.beginPath();ctx.arc(lensC[0],lensC[1],S.ls/2,0,Math.PI*2);ctx.clip()}
       ctx.globalAlpha=S.op;ctx.imageSmoothingEnabled=vw.sc<1;ctx.translate(-vw.tl[0],-vw.tl[1]);ctx.scale(vw.sc,vw.sc);ctx.drawImage(oc,vw.org[0]+box.x,vw.org[1]+box.y);ctx.restore()},
     heights(){return Hh?{data:Hh,w:W,h:Hgt}:null},
@@ -869,6 +871,7 @@ const ANA_DR=[-0.0434706,0.378476,-0.0721527,-0.0879388,0.73364,-0.112961,-0.001
 function anaExag(){return Math.max(0.5,Math.min(4,S.ad))*15}
 function anaGain(vw){return ANA_K*anaExag()*vw.sc/Math.max(vw.mpp,1e-3)}
 function anaWant(){return !!(LC.anaglyph&&S.ana&&!anaSuspend&&anaRef!=null&&isFinite(anaRef))}
+function anaSign(){return S.ainv?-1:1}
 function anaDepthName(v){v=+v;return v<1.25?'Low':v<2.75?'Medium':'Strong'}
 function anaHalfMosaic(h,hx,hy,vw){let raw=anaGain(vw)*(h-anaRef);
   if(hx!=null){const deriv=Math.abs(anaGain(vw))*Math.hypot(hx,hy)/Math.max(vw.sc,1e-6);if(deriv>ANA_SLIM)raw*=ANA_SLIM/deriv}
@@ -1026,7 +1029,7 @@ function syncUI(){paintPresets();ctl.forEach(([k,u])=>{const e=$(k);if(e)e.value
   $('sunbox').style.display=(S.mode===0||S.mode===1||S.mode===5||S.mode===7)?'':'none';$('radbox').style.display=(isLRM(S.mode)||isHeavy(S.mode))&&!isCVAT(S.mode)?'':'none';if($('ve'))$('ve').disabled=trueHeights(S.mode);document.querySelectorAll('#modeparams .mp').forEach(b=>{b.hidden=+b.dataset.m!==S.mode});
   $('ramp').disabled=S.mode===5||S.mode===6;{const ro=document.querySelector('#ramp option[value="redrel"]');if(ro){ro.hidden=ro.disabled=!isOD(S.mode)}}{const so=document.querySelector('#ramp option[value="scales"]');if(so){so.hidden=so.disabled=!isMSTP(S.mode)}}if($('mts'))$('mts').disabled=mstpRGB();if($('ct'))$('ct').disabled=!S.auto&&!isCVAT(S.mode);const man=$('manrange');if(man)man.hidden=!!S.auto||isCVAT(S.mode);
   {const vr=$('viewreset');if(vr)vr.disabled=atViewDef()}
-  if($('ana')){$('ana').checked=!!S.ana;const box=$('anaset');if(box)box.hidden=!S.ana;const ad=$('ad');if(ad&&document.activeElement!==ad)ad.value=S.ad;const av=$('adv');if(av)av.textContent=anaDepthName(S.ad)}
+  if($('ana')){$('ana').checked=!!S.ana;const box=$('anaset');if(box)box.hidden=!S.ana;const ad=$('ad');if(ad&&document.activeElement!==ad)ad.value=S.ad;const av=$('adv');if(av)av.textContent=anaDepthName(S.ad);if($('ainv'))$('ainv').checked=!!S.ainv}
   const lg=$('modelegend');if(lg){const t=MODE_LEGEND[S.mode];lg.textContent=isMSTP(S.mode)?mstpLegend():(t||'');lg.hidden=!t}
   if(!S.auto&&!isCVAT(S.mode)&&$('rlo')&&document.activeElement!==$('rlo')&&document.activeElement!==$('rhi')){const b=manual[S.mode]||MODE_RANGE[S.mode]||[0,1];$('rlo').value=b[0];$('rhi').value=b[1]}}
 ctl.forEach(([k,u,f])=>{const e=$(k);const on=()=>{const pm=S.mode;S[k]=f(e.value);if(k==='mode'&&S.mode!==pm){keepView(pm);loadView(S.mode)}if(k==='ls')placeLens();if(MP.some(q=>q[0]===k))scheduleMosaic();syncUI();requestRender();saveHashSoon()};e.addEventListener('input',on);e.addEventListener('change',on)});
@@ -1040,11 +1043,12 @@ $('wat').onchange=e=>{S.wat=e.target.checked;$('wl').disabled=!S.wat;if(!S.wat){
 $('wl').oninput=e=>{S.wl=+e.target.value;drawOnly=true;requestRender();saveHashSoon()};
 $('sm').onchange=e=>{S.sm=e.target.checked;setSM(S.sm);saveHashSoon()};
 if(LC.anaglyph&&$('presets')){const box=document.createElement('div');box.id='anabox';box.style.margin='6px 0 2px';
-  box.innerHTML='<label style="margin:0" title="Live red–cyan stereo from the LiDAR heights, on top of the current view. Red lens on the left eye, cyan on the right: banks and mounds come out of the screen, ditches sink in."><input type="checkbox" id="ana"> Red–cyan 3D</label><div id="anaset" hidden><label for="ad">3D depth <span class="v" id="adv"></span></label><input type="range" id="ad" min="0.5" max="4" step="0.5" title="How strongly the heights come out of the screen: low, medium or strong."><small id="anahint" style="display:block;color:#374151;margin:2px 0 4px">Red lens on left eye.</small></div>';
+  box.innerHTML='<label style="margin:0" title="Live red–cyan stereo from the LiDAR heights, on top of the current view. Red lens on the left eye, cyan on the right: banks and mounds come out of the screen, ditches sink in."><input type="checkbox" id="ana"> Red–cyan 3D</label><div id="anaset" hidden><label for="ad">3D depth <span class="v" id="adv"></span></label><div style="display:flex;align-items:center;gap:8px"><input type="range" id="ad" min="0.5" max="4" step="0.5" title="How strongly the heights come out of the screen: low, medium or strong." style="flex:1;min-width:0;width:auto"><label for="ainv" style="display:flex;align-items:center;gap:4px;margin:0;flex:none;white-space:nowrap;font-size:12px" title="Swap the depth. Leave this off with the red lens on the left eye. Tick it for cyan-left glasses, or if you want hollows to come forward."><input type="checkbox" id="ainv"> Invert depth</label></div><small id="anahint" style="display:block;color:#374151;margin:2px 0 4px">Red lens on left eye.</small></div>';
   $('presets').after(box);
   $('ana').onchange=e=>{S.ana=e.target.checked;if(!S.ana)anaRef=null;drawOnly=true;syncUI();requestRender();saveHashSoon()};
   $('ad').addEventListener('input',e=>{S.ad=+e.target.value;drawOnly=true;syncUI();requestRender();saveHashSoon()});
-  const hp=document.createElement('p');hp.id='anahelp';hp.innerHTML='<b>Red–cyan 3D</b>, under Visualisation, turns the LiDAR into a live stereo picture of the ground. <b>Red lens on left eye.</b> Raised ground comes out of the screen and ditches sink back. 3D depth sets how strong that is.';
+  $('ainv').onchange=e=>{S.ainv=e.target.checked;drawOnly=true;syncUI();requestRender();saveHashSoon()};
+  const hp=document.createElement('p');hp.id='anahelp';hp.innerHTML='<b>Red–cyan 3D</b>, under Visualisation, turns the LiDAR into a live stereo picture of the ground. <b>Red lens on left eye.</b> Raised ground comes out of the screen and ditches sink back. 3D depth sets how strong that is. Invert depth swaps it.';
   const help=$('help');if(help)help.appendChild(hp);
   const ab=document.createElement('div');ab.id='anaabout';ab.style.marginTop='6px';ab.innerHTML='<b>Red–cyan 3D.</b> The sideways shift is the height above or below the median height in the view (so the ground sits at the screen), capped so a hill stays comfortable to look at. Red lens on the left eye, cyan on the right: higher ground comes forward. Colour mixing uses the same Dubois (2001) matrices as the red–cyan tick in the 3D view. The shift is horizontal only.';
   if($('about'))$('about').appendChild(ab)}
@@ -1075,7 +1079,7 @@ window.__lens.flipState=()=>({on:!!flip,usesSun:usesSun(S.mode)});
 // ---------- share hash ----------
 function hashStr(){const c=map.getCenter(),ll=map.containerPointToLatLng(lensC);const p=new URLSearchParams();
   p.set('c',c.lat.toFixed(5)+','+c.lng.toFixed(5)+','+map.getZoom());p.set('l',ll.lat.toFixed(5)+','+ll.lng.toFixed(5));
-  ['mode','az','el','ve','rad','ct','gm','op','ls'].forEach(k=>p.set(k,S[k]));MP.forEach(([k,,m])=>{if(S.mode===m)p.set(k,S[k])});if(S.mode===13&&S.msh)p.set('msh',1);if(S.wat&&S.wl!=null){p.set('wat',1);p.set('wl',S.wl.toFixed(1))}p.set('ramp',S.ramp);p.set('auto',S.auto?1:0);if(S.va)p.set('va',1);if(!S.auto&&manual[S.mode]){p.set('mlo',fmtN(manual[S.mode][0]));p.set('mhi',fmtN(manual[S.mode][1]))}p.set('fs',S.fs?1:0);p.set('sm',S.sm?1:0);p.set('base',S.base);if(LC.anaglyph&&S.ana){p.set('an','1');p.set('ad',String(S.ad))}{const pk=presetKey();if(pk)p.set('p',pk)}if(window.__lensHashExtra)window.__lensHashExtra(p);return p.toString()}
+  ['mode','az','el','ve','rad','ct','gm','op','ls'].forEach(k=>p.set(k,S[k]));MP.forEach(([k,,m])=>{if(S.mode===m)p.set(k,S[k])});if(S.mode===13&&S.msh)p.set('msh',1);if(S.wat&&S.wl!=null){p.set('wat',1);p.set('wl',S.wl.toFixed(1))}p.set('ramp',S.ramp);p.set('auto',S.auto?1:0);if(S.va)p.set('va',1);if(!S.auto&&manual[S.mode]){p.set('mlo',fmtN(manual[S.mode][0]));p.set('mhi',fmtN(manual[S.mode][1]))}p.set('fs',S.fs?1:0);p.set('sm',S.sm?1:0);p.set('base',S.base);if(LC.anaglyph&&S.ana){p.set('an','1');p.set('ad',String(S.ad));if(S.ainv)p.set('ai','1')}{const pk=presetKey();if(pk)p.set('p',pk)}if(window.__lensHashExtra)window.__lensHashExtra(p);return p.toString()}
 let suppressHash=false;function saveHash(){if(suppressHash)return;try{history.replaceState(null,'','#'+hashStr())}catch(e){}}
 let hT=null;function saveHashSoon(){clearTimeout(hT);hT=setTimeout(saveHash,300)}
 $('share').onclick=()=>{saveHash();const u=location.href;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>msg(LC.private===true?'Link copied (the site still needs the password)':'Link copied',2500),()=>{prompt('Copy this link:',u)})};
@@ -1140,6 +1144,6 @@ if(LC.fallback&&LC.fallback.about){const c=document.createElement('div');c.id='f
 if(LC.seabed&&LC.seabed.about){const c=document.createElement('div');c.id='sbabout';c.style.marginTop='6px';c.innerHTML=LC.seabed.about;$('about').appendChild(c)}
 if(LC.creditsFull){const c=document.createElement('div');c.className='credits';c.style.marginTop='6px';c.innerHTML='<b>Credits.</b> '+LC.creditsFull;$('about').appendChild(c)}
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a.credlink');if(!a)return;e.preventDefault();$('panel').classList.remove('hide');const d=$('about').closest('details');if(d)d.open=true;placeLens();requestRender();setTimeout(()=>$('about').scrollIntoView({block:'nearest',behavior:'smooth'}),50)});
-Object.assign(window.__lens,{PRESETS,presetKey,applyPreset,paintPresets,flipSun,H0,saveHashSoon,RAMPS,syncUI,placeLens,requestRender,redrawPlain,anaglyph:()=>({enabled:!!LC.anaglyph,on:!!S.ana,depth:S.ad,name:anaDepthName(S.ad),ref:anaRef,n:anaN,err:anaErr}),resetLens:()=>{lensC=defaultLensC();placeLens();requestRender()},setLensC:(x,y)=>{if(!isFinite(x)||!isFinite(y))return;lensC=[x,y];placeLens();requestRender()},tileData,heightAt,gemHeightAt,seaDepthAt,setTool,tool:()=>tool,toolHooks,profPts:()=>profPts.length,profShown:()=>$('prof').style.display==='block'&&!!profLine,updateToolButtons});
+Object.assign(window.__lens,{PRESETS,presetKey,applyPreset,paintPresets,flipSun,H0,saveHashSoon,RAMPS,syncUI,placeLens,requestRender,redrawPlain,anaglyph:()=>({enabled:!!LC.anaglyph,on:!!S.ana,depth:S.ad,name:anaDepthName(S.ad),invert:!!S.ainv,ref:anaRef,n:anaN,err:anaErr}),resetLens:()=>{lensC=defaultLensC();placeLens();requestRender()},setLensC:(x,y)=>{if(!isFinite(x)||!isFinite(y))return;lensC=[x,y];placeLens();requestRender()},tileData,heightAt,gemHeightAt,seaDepthAt,setTool,tool:()=>tool,toolHooks,profPts:()=>profPts.length,profShown:()=>$('prof').style.display==='block'&&!!profLine,updateToolButtons});
 resizeCanvas();syncUI();if(S.sm)setSM(true);buildMosaic();
 })();
