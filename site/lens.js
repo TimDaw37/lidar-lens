@@ -132,7 +132,7 @@ window.addEventListener('hashchange',()=>location.reload());   // a link pasted 
 if(H0.ct===undefined&&H0.gm===undefined){const L0=lookOf(S.mode);S.ct=L0.ct;S.gm=L0.gm}
 if(H0.ramp)S.ramp=H0.ramp; else S.ramp=MODE_RAMP[S.mode];
 if(H0.auto!==undefined)S.auto=H0.auto==='1'; if(H0.va!==undefined)S.va=H0.va==='1';if(H0.wat!==undefined)S.wat=H0.wat==='1';if(H0.wl!==undefined&&!isNaN(+H0.wl))S.wl=+H0.wl;if(H0.msh!==undefined)S.msh=H0.msh==='1'; if(H0.fs!==undefined)S.fs=H0.fs==='1'; if(H0.sm!==undefined)S.sm=H0.sm==='1'; if(H0.base)S.base=H0.base;
-if(LC.anaglyph){if(H0.an==='1')S.ana=true;if(H0.ad!==undefined&&!isNaN(+H0.ad))S.ad=Math.min(4,Math.max(0.5,+H0.ad));if(H0.ai==='1')S.ainv=true}
+if(LC.anaglyph){if(H0.an==='1')S.ana=true;if(H0.ad!==undefined&&!isNaN(+H0.ad))S.ad=Math.min(4,Math.max(0.25,+H0.ad));if(H0.ai==='1')S.ainv=true}
 const manual={}; // per-mode display range when auto contrast is off
 // Each view keeps its own look (release 6, Tim 11 Nov 2026): Contrast, Gamma, colour ramp and auto contrast are remembered per
 // visualisation for this visit. A view opens with its own default the first time and with the user's own setting when they come
@@ -868,11 +868,11 @@ let anaRef=null,anaSuspend=false,anaN=0,anaErr='';
 const ANA_MAX=28,ANA_SLIM=1.5,ANA_K=0.105;
 const ANA_DL=[0.4561,-0.0400822,-0.0152161,0.500484,-0.0378246,-0.0205971,0.176381,-0.0157589,-0.00546856];
 const ANA_DR=[-0.0434706,0.378476,-0.0721527,-0.0879388,0.73364,-0.112961,-0.00155529,-0.0184503,1.2264];
-function anaExag(){return Math.max(0.5,Math.min(4,S.ad))*15}
+function anaExag(){return Math.max(0.25,Math.min(4,S.ad))*15}
 function anaGain(vw){return ANA_K*anaExag()*vw.sc/Math.max(vw.mpp,1e-3)}
 function anaWant(){return !!(LC.anaglyph&&S.ana&&!anaSuspend&&anaRef!=null&&isFinite(anaRef))}
 function anaSign(){return S.ainv?-1:1}
-function anaDepthName(v){v=+v;return v<1.25?'Low':v<2.75?'Medium':'Strong'}
+function anaDepthName(v){v=+v;return v<0.5?'Very low':v<1.25?'Low':v<2.75?'Medium':'Strong'}
 function anaHalfMosaic(h,hx,hy,vw){let raw=anaGain(vw)*(h-anaRef);
   if(hx!=null){const deriv=Math.abs(anaGain(vw))*Math.hypot(hx,hy)/Math.max(vw.sc,1e-6);if(deriv>ANA_SLIM)raw*=ANA_SLIM/deriv}
   return ANA_MAX*Math.tanh(raw/ANA_MAX)*0.5/Math.max(vw.sc,1e-6)}
@@ -1043,7 +1043,7 @@ $('wat').onchange=e=>{S.wat=e.target.checked;$('wl').disabled=!S.wat;if(!S.wat){
 $('wl').oninput=e=>{S.wl=+e.target.value;drawOnly=true;requestRender();saveHashSoon()};
 $('sm').onchange=e=>{S.sm=e.target.checked;setSM(S.sm);saveHashSoon()};
 if(LC.anaglyph&&$('presets')){const box=document.createElement('div');box.id='anabox';box.style.margin='6px 0 2px';
-  box.innerHTML='<label style="margin:0" title="Live red–cyan stereo from the LiDAR heights, on top of the current view. Red lens on the left eye, cyan on the right: banks and mounds come out of the screen, ditches sink in."><input type="checkbox" id="ana"> Red–cyan 3D (glasses needed)</label><div id="anaset" hidden><label for="ad">3D depth <span class="v" id="adv"></span></label><div style="display:flex;align-items:center;gap:8px"><input type="range" id="ad" min="0.5" max="4" step="0.5" title="How strongly the heights come out of the screen: low, medium or strong." style="flex:1;min-width:0;width:auto"><label for="ainv" style="display:flex;align-items:center;gap:4px;margin:0;flex:none;white-space:nowrap;font-size:12px" title="Swap the depth. Leave this off with the red lens on the left eye. Tick it for cyan-left glasses, or if you want hollows to come forward."><input type="checkbox" id="ainv"> Invert depth</label></div><small id="anahint" style="display:block;color:#374151;margin:2px 0 4px">Red lens on left eye.</small></div>';
+  box.innerHTML='<label style="margin:0" title="Live red–cyan stereo from the LiDAR heights, on top of the current view. Red lens on the left eye, cyan on the right: banks and mounds come out of the screen, ditches sink in."><input type="checkbox" id="ana"> Red–cyan 3D (glasses needed)</label><div id="anaset" hidden><label for="ad">3D depth <span class="v" id="adv"></span></label><div style="display:flex;align-items:center;gap:8px"><input type="range" id="ad" min="0.25" max="4" step="0.25" title="How strongly the heights come out of the screen: very low, low, medium or strong." style="flex:1;min-width:0;width:auto"><label for="ainv" style="display:flex;align-items:center;gap:4px;margin:0;flex:none;white-space:nowrap;font-size:12px" title="Swap the depth. Leave this off with the red lens on the left eye. Tick it for cyan-left glasses, or if you want hollows to come forward."><input type="checkbox" id="ainv"> Invert depth</label></div><small id="anahint" style="display:block;color:#374151;margin:2px 0 4px">Red lens on left eye.</small></div>';
   $('presets').after(box);
   $('ana').onchange=e=>{S.ana=e.target.checked;if(!S.ana)anaRef=null;drawOnly=true;syncUI();requestRender();saveHashSoon()};
   $('ad').addEventListener('input',e=>{S.ad=+e.target.value;drawOnly=true;syncUI();requestRender();saveHashSoon()});

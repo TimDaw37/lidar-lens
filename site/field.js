@@ -151,8 +151,15 @@ function applyView(){const v=VIEWS[view]||VIEWS.hs;document.body.classList.toggl
 function setView(k){if(!VIEWS[k])return;view=k;store({view});applyView();LZ.saveHashSoon&&LZ.saveHashSoon()}
 
 // ---- research state kept while in field mode, put back on the way out ----
-function snap(){return {mode:S.mode,fs:!!S.fs,hist:$('hist')?$('hist').value:'',base:S.base}}
-function restore(r){r=r||{mode:0,fs:false,hist:''};selVal('hist',r.hist||'');setChk('fs',!!r.fs);selVal('mode',r.mode);selVal('mode',r.mode,'input')}
+// Red–cyan 3D is a Lab setting: Field keeps it off (Tim, 17 Dec 2026: "best to hide it in the field"), and it comes back in Lab as it was
+const ANA=()=>!!(LZ.LC&&LZ.LC.anaglyph&&$('ana'));
+function anaOff(){if(ANA()&&S.ana)setChk('ana',false)}
+function snap(){return {mode:S.mode,fs:!!S.fs,hist:$('hist')?$('hist').value:'',base:S.base,ana:ANA()?!!S.ana:undefined}}
+// a page that opens straight into Field (a ?ui=field link, or Field remembered on the device): the Lab state saved last time is
+// kept, but a link that asks for red–cyan 3D (an=1) is remembered so Lab can show it
+function snapOpen(){const r=load().research;if(!r)return {mode:S.mode===VIEWS.hs.mode||S.mode===10?0:S.mode,fs:false,hist:'',ana:ANA()?!!S.ana:undefined};
+  return ANA()&&S.ana?Object.assign({},r,{ana:true}):r}
+function restore(r){r=r||{mode:0,fs:false,hist:''};selVal('hist',r.hist||'');setChk('fs',!!r.fs);selVal('mode',r.mode);selVal('mode',r.mode,'input');if(ANA()&&r.ana!==undefined)setChk('ana',!!r.ana)}
 
 // ---- markers, in a pane above the LiDAR canvas (which sits over the map's own panes), as View from here does ----
 const PANE='fieldPane';let pane=null,svgR=null;
@@ -314,11 +321,11 @@ function homeScreen(f){const m=document.querySelector('link[rel=manifest]'),a=do
   if(f)t.content='LiDAR Field';else if(t.dataset.orig)t.content=t.dataset.orig;else t.remove();
   try{const u=new URL(location.href);if(f)u.searchParams.set('ui','field');else u.searchParams.delete('ui');if(u.href!==location.href)history.replaceState(history.state,'',u.pathname+u.search+u.hash)}catch(e){}}
 function setField(f,user){f=!!f;if(f===on){if(user)store({on:f});return}
-  if(f){if(user)store({research:snap()});else if(!load().research)store({research:{mode:S.mode===VIEWS.hs.mode||S.mode===10?0:S.mode,fs:false,hist:''}})}
+  if(f){if(user)store({research:snap()});else store({research:snapOpen()})}
   on=f;if(user)store({on:f});
   document.body.classList.toggle('field',on);fld.hidden=!on;picking=false;
   if(LZ.tool&&LZ.tool()&&LZ.tool()!=='whatis')LZ.setTool(null);
-  if(on){const p=$('panel');if(p)p.classList.add('hide');applyView();
+  if(on){anaOff();const p=$('panel');if(p)p.classList.add('hide');applyView();
     // from Lab: the map stays where you were looking (a Lab search is already the target). Opening the page: a new tgt= link shows
     // that target; otherwise where you left off, following you only if you were following then.
     const s0=load(),how=user?'stay':linkT?'link':s0.follow===false?'resume':'follow';linkT=false;follow=how==='follow';anchor=null;
