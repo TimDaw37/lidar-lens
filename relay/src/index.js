@@ -117,7 +117,7 @@ export default {
     const send = (body, src, type = 'image/tiff') => { const h = cors(req, env); h.set('Content-Type', type); h.set('Cache-Control', 'public, max-age=2592000, immutable'); h.set('X-Relay', src);
       return new Response(body, { status: 200, headers: h }) };
     if (!cm) { const t = await getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1); return t.res ? cors2(req, env, t.res) : send(t.buf, t.src) }
-    const cmKey = 'cm1/' + key.replace(/\.tif$/, '.llc'), cmEdge = new Request('https://relay.invalid/' + cmKey), CT = 'application/octet-stream';
+    const cmKey = 'cm1/' + key.replace(/\.tif$/, '.llc'), cmEdge = new Request('https://relay.invalid/e3/' + cmKey), CT = 'application/octet-stream';
     const hit = await cache.match(cmEdge);
     if (hit) return send(hit.body, (hit.headers.get('X-Empty') ? 'empty' : 'edge') + '-cm', CT);
     const obj = await env.BLOCKS.get(cmKey);
@@ -136,8 +136,8 @@ const errR = (s, msg, extra = {}) => new Response(msg, { status: s, headers: { '
 
 // The GeoTIFF for one block: edge cache, then R2, then the source. Returns { buf, src } or { res } (an error to pass back).
 async function getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1) {
-  // edge key e2/: edge copies made before empty-block detection are left behind
-  const edgeKey = new Request('https://relay.invalid/e2/' + key), cache = caches.default;
+  // edge key e3/: bypasses any PoP-cached copy of purged R2 blocks (was e2/)
+  const edgeKey = new Request('https://relay.invalid/e3/' + key), cache = caches.default;
   const hit = await cache.match(edgeKey);
   if (hit) return { buf: await hit.arrayBuffer(), src: hit.headers.get('X-Empty') ? 'empty' : 'edge' };
   const obj = await env.BLOCKS.get(key);
