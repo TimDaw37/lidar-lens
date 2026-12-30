@@ -137,7 +137,7 @@ async function herLookup(env, url) {
 // Zero-height fix (15 Nov 2026): England and Wales tiles are stored under TC_W2 (tc/w2/), built with the 5 x 5 zero-area rule in ew-core.mjs
 // (EA 0.00 m ground kept); the old tc/w1/ England/Wales tiles (pinholes where the ground reads 0.00 m) are no longer read. Scotland stays in w1.
 // Live-test and production share this store. The size count (TC_MAX_BYTES) lists w1/ and w2/ (TC_WS) and caps the tiles still read (w1/sco, w2/*).
-const TC_W = "gb-live-test/tc/w1/", TC_W2 = "gb-live-test/tc/w2/", TC_WS = "gb-live-test/tc/w", TC_PREFIX_OLD_BROWSER = "gb-live-test/tc/g1/", TC_STATS = "gb-live-test/tc/_stats.json", TC_W_STATS = "gb-live-test/tc/_w1stats.json", TC_MAX_BYTES = 100e9, TC_MIN = 200, TC_MAXSZ = 400000;
+const TC_W = "gb-live-test/tc/w1/", TC_W2 = "gb-live-test/tc/w2/", TC_WS = "gb-live-test/tc/w", TC_PREFIX_OLD_BROWSER = "gb-live-test/tc/g1/", TC_STATS = "gb-live-test/tc/_stats.json", TC_W_STATS = "gb-live-test/tc/_w1stats.json", TC_MAX_BYTES = 60e9, TC_MIN = 200, TC_MAXSZ = 400000;
 const TC_WPOLY = [[53.36,-3.17],[53.24,-3.0],[53.16,-2.93],[53.08,-2.86],[52.98,-2.73],[52.95,-2.86],[52.91,-3.03],[52.84,-3.03],[52.76,-3.04],[52.70,-3.09],[52.62,-3.12],[52.57,-3.05],[52.50,-3.00],[52.43,-3.04],[52.35,-3.04],[52.27,-3.05],[52.19,-3.07],[52.12,-3.12],[52.06,-3.10],[51.99,-2.98],[51.92,-2.85],[51.85,-2.73],[51.80,-2.67],[51.72,-2.67],[51.64,-2.67],[51.60,-2.68],[51.45,-2.75],[51.30,-3.30],[51.25,-4.80],[51.45,-6.20],[52.10,-6.00],[52.90,-5.20],[53.50,-4.80],[53.55,-3.40],[53.40,-3.20]];
 const TC_POLY = [[54.45,-8.9],[54.85,-3.62],[54.97,-3.08],[55.04,-3.03],[55.13,-2.86],[55.23,-2.69],[55.30,-2.56],[55.35,-2.47],[55.42,-2.30],[55.48,-2.18],[55.57,-2.24],[55.64,-2.27],[55.66,-2.17],[55.72,-2.10],[55.78,-2.05],[55.81,-2.04],[55.84,-1.6],[61.6,-0.2],[61.6,-9.5],[54.45,-9.5]];
 function tcInScot(lat, lng) { let ins = false; for (let i = 0, j = TC_POLY.length - 1; i < TC_POLY.length; j = i++) { const a = TC_POLY[i], b = TC_POLY[j];
@@ -185,8 +185,15 @@ async function tileCache(request, env, url, ctx) {
   const z = +m[1], x = +m[2], y = +m[3], cc = tcCountry(z, x, y), key = (cc === "sco" ? TC_W : TC_W2) + cc + "/" + z + "/" + x + "/" + y + ".png", H0 = { "X-Content-Type-Options": "nosniff" };
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405, headers: { ...H0, Allow: "GET, HEAD" } });
   if (!cc) return new Response("Not a GB tile at a served zoom", { status: 400, headers: H0 });
+  const cache = caches.default, edgeKey = new Request("https://tc.invalid/e1/" + key);
+  const edgeHit = await cache.match(edgeKey);
+  if (edgeHit) return new Response(request.method === "HEAD" ? null : edgeHit.body, { headers: { ...H0, "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", "X-TC": "edge" } });
   const o = await env.LENS_BUCKET.get(key);
-  if (o) return new Response(request.method === "HEAD" ? null : o.body, { headers: { ...H0, "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", "X-TC": "r2" } });
+  if (o) {
+    const buf = await o.arrayBuffer();
+    ctx.waitUntil(cache.put(edgeKey, new Response(buf.slice(0), { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=2592000" } })));
+    return new Response(request.method === "HEAD" ? null : buf, { headers: { ...H0, "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", "X-TC": "r2" } });
+  }
   if (env.TC_BUILD !== "1") return new Response(null, { status: 404, headers: { ...H0, "Cache-Control": "no-store", "X-TC": "miss" } });
   const ip = request.headers.get("CF-Connecting-IP") || "anon";
   if (!tcLimit(ip, Number(env.TC_PER_MIN || 120))) return new Response(null, { status: 429, headers: { ...H0, "Cache-Control": "no-store", "Retry-After": "30", "X-TC": "busy" } });
@@ -194,9 +201,13 @@ async function tileCache(request, env, url, ctx) {
   if (!b) return new Response(null, { status: 404, headers: { ...H0, "Cache-Control": "no-store", "X-TC": "none" } });
   if (b.err) return new Response(null, { status: 503, headers: { ...H0, "Cache-Control": "no-store", "Retry-After": "5", "X-TC": "build-error" } });
   if (b.partial) return new Response(b.png, { headers: { ...H0, "Content-Type": "image/png", "Cache-Control": "no-store", "X-TC": "partial", "X-Country": cc, "X-Ms": String(Date.now() - t0) } });
-  const full = await tcFull(env);
-  if (!full) ctx.waitUntil(env.LENS_BUCKET.put(key, b.png, { httpMetadata: { contentType: "image/png" }, customMetadata: { by: "worker", at: new Date().toISOString(), bytes: String(b.bytes) }, onlyIf: { etagDoesNotMatch: "*" } }).catch(() => {}));
-  return new Response(b.png, { headers: { ...H0, "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", "X-TC": full ? "built-not-stored-cache-full" : "built", "X-Country": cc, "X-Ms": String(Date.now() - t0) } });
+  const storeInR2 = cc === "sco" || z < 17;
+  const full = storeInR2 ? await tcFull(env) : false;
+  const writes = [cache.put(edgeKey, new Response(b.png.slice(0), { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=2592000" } }))];
+  if (storeInR2 && !full) writes.push(env.LENS_BUCKET.put(key, b.png, { httpMetadata: { contentType: "image/png" }, customMetadata: { by: "worker", at: new Date().toISOString(), bytes: String(b.bytes) }, onlyIf: { etagDoesNotMatch: "*" } }).catch(() => {}));
+  ctx.waitUntil(Promise.all(writes));
+  const xtc = !storeInR2 ? "built-edge" : (full ? "built-not-stored-cache-full" : "built");
+  return new Response(b.png, { headers: { ...H0, "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", "X-TC": xtc, "X-Country": cc, "X-Ms": String(Date.now() - t0) } });
 }
 let tcReady = null;
 async function tcInit(env) {
@@ -244,7 +255,7 @@ async function tcBuild(env, cc, z, x, y) {
 let fullMemo = null;
 async function tcFull(env) {
   if (fullMemo && Date.now() - fullMemo.t < 300000) return fullMemo.v;
-  let v = false; try { const o = await env.LENS_BUCKET.get(TC_W_STATS); if (o) { const j = await o.json(); v = (j.bytes || 0) >= TC_MAX_BYTES } } catch (e) {}
+  let v = false; try { const o = await env.LENS_BUCKET.get(TC_W_STATS); if (o) { const j = await o.json(); v = (j.bytes || 0) >= (Number(env.TC_MAX_BYTES) || TC_MAX_BYTES) } } catch (e) {}
   fullMemo = { t: Date.now(), v }; return v;
 }
 async function tcCount(env) {
@@ -254,7 +265,7 @@ async function tcCount(env) {
     const l = await env.LENS_BUCKET.list({ prefix: TC_WS, cursor: run.cursor, limit: 1000 });
     for (const ob of l.objects) { const c = ob.key.slice(TC_WS.length - 1).split("/").slice(0, 2).join("/"); run.by[c] = (run.by[c] || 0) + ob.size;
       if (c === "w1/sco" || c.startsWith("w2/")) { run.n++; run.bytes += ob.size } else run.old = (run.old || 0) + ob.size }   // only tiles still read count toward the cap
-    if (!l.truncated) { st = { n: run.n, bytes: run.bytes, byCountry: run.by, notReadBytes: run.old || 0, prefixes: [TC_W, TC_W2], cap: TC_MAX_BYTES, countedFrom: run.started, at: new Date().toISOString() };
+    if (!l.truncated) { st = { n: run.n, bytes: run.bytes, byCountry: run.by, notReadBytes: run.old || 0, prefixes: [TC_W, TC_W2], cap: Number(env.TC_MAX_BYTES) || TC_MAX_BYTES, countedFrom: run.started, at: new Date().toISOString() };
       await env.LENS_BUCKET.put(TC_W_STATS, JSON.stringify(st), { httpMetadata: { contentType: "application/json" } }); return st }
     run.cursor = l.cursor }
   st.run = run; await env.LENS_BUCKET.put(TC_W_STATS, JSON.stringify(st), { httpMetadata: { contentType: "application/json" } }); return st;

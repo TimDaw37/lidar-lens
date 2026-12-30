@@ -5,14 +5,53 @@
 //   GET /wales?r=<metres per pixel, 1-64>&bx=<block x>&by=<block y>   -> the same block from the Welsh DTM (-9999 = no data)
 // Each block is fetched from the EA once, then served from Cloudflare's edge cache or the R2 bucket (binding BLOCKS),
 // so popular places cost the EA nothing after the first visitor. 429/503 from the EA are passed back (with Retry-After)
-// and not stored. Optional bindings: RATE_LIMITER (per-IP cap). Vars: ALLOW_ORIGINS (space-separated), CLIENT_ID.
-// The bucket should carry a lifecycle rule (e.g. delete after 30 days) to stay inside R2's free 10 GB.
+// and not stored. Optional bindings: RATE_LIMITER (per-IP cap). Vars: ALLOW_ORIGINS (space-separated), CLIENT_ID,
+// BLOCKS_MAX_BYTES (optional R2 cap for cm1/ blocks, default 40 GB).
+// Storage rule (30 Dec 2026): store only the compressed LLC1 centimetre block (cm1/) in R2, never the raw GeoTIFF
+// (~5x larger), coalesce concurrent fetches for the same block in-isolate, and enforce BLOCKS_MAX_BYTES via scheduled()
+// recount of cm1/.
 import { walesBlock, tiff } from './wales.js';
 const BLOCK_PX = 512;
 const EA = 'https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs?service=WCS&version=2.0.1' +
   '&request=GetCoverage&CoverageId=13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m&format=image/tiff&geotiff:compression=Deflate';
 const ENG = { e0: 80000, n0: 0, e1: 660000, n1: 660000 };
 const VER = 'v1';
+const CM_PREFIX = 'cm1/';
+const CM_STATS = 'cm1/_stats.json';
+const DEFAULT_BLOCKS_MAX_BYTES = 40e9;
+
+// In-isolate deduplication: parallel tile builds requesting the same uncached BNG block share one upstream fetch and one R2 write.
+const inflight = new Map();
+
+let blocksFullMemo = null;
+async function blocksFull(env) {
+  const cap = Number(env.BLOCKS_MAX_BYTES) || DEFAULT_BLOCKS_MAX_BYTES;
+  if (cap <= 0) return false;
+  if (blocksFullMemo && Date.now() - blocksFullMemo.t < 300000 && blocksFullMemo.cap === cap) return blocksFullMemo.v;
+  let v = false;
+  try { const o = await env.BLOCKS.get(CM_STATS); if (o) { const j = await o.json(); v = (j.bytes || 0) >= cap } } catch (e) {}
+  blocksFullMemo = { t: Date.now(), cap, v };
+  return v;
+}
+
+async function countBlocks(env) {
+  const cap = Number(env.BLOCKS_MAX_BYTES) || DEFAULT_BLOCKS_MAX_BYTES;
+  let st = {}; try { const o = await env.BLOCKS.get(CM_STATS); if (o) st = await o.json() } catch (e) {}
+  let run = st.run && st.run.pfx === CM_PREFIX ? st.run : { pfx: CM_PREFIX, cursor: undefined, n: 0, bytes: 0, started: new Date().toISOString() };
+  for (let page = 0; page < 400; page++) {
+    const l = await env.BLOCKS.list({ prefix: CM_PREFIX, cursor: run.cursor, limit: 1000 });
+    for (const ob of l.objects) { if (ob.key === CM_STATS) continue; run.n++; run.bytes += ob.size }
+    if (!l.truncated) {
+      st = { n: run.n, bytes: run.bytes, prefix: CM_PREFIX, cap, countedFrom: run.started, at: new Date().toISOString() };
+      await env.BLOCKS.put(CM_STATS, JSON.stringify(st), { httpMetadata: { contentType: 'application/json' } });
+      return st;
+    }
+    run.cursor = l.cursor;
+  }
+  st.run = run;
+  await env.BLOCKS.put(CM_STATS, JSON.stringify(st), { httpMetadata: { contentType: 'application/json' } });
+  return st;
+}
 
 function cors(req, env, h = new Headers()) {
   const o = req.headers.get('Origin'), allow = (env.ALLOW_ORIGINS || '').split(/\s+/).filter(Boolean);
@@ -71,12 +110,9 @@ async function geograph(req, env, u, ctx) {
   if (hit) return reply(await hit.json(), 200, true);
   const ip = req.headers.get('CF-Connecting-IP') || 'x';
   if (!geoLimit(ip)) return reply({ photos: [], reason: 'busy' }, 429);
-  if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: 'geo:' + ip }); if (!success) return reply({ photos: [], reason: 'busy' }, 429) }
-  const q = new URL('https://api.geograph.org.uk/syndicator.php');
-  q.searchParams.set('key', env.GEOGRAPH_KEY); q.searchParams.set('format', 'JSON');
-  q.searchParams.set('location', lat.toFixed(5) + ',' + lng.toFixed(5)); q.searchParams.set('distance', '1'); q.searchParams.set('perpage', '6');
+  const api = 'https://api.geograph.org.uk/syndicator.php?format=JSON&key=' + encodeURIComponent(env.GEOGRAPH_KEY) + '&i=' + encodeURIComponent(lat.toFixed(5) + ',' + lng.toFixed(5));
   let body;
-  try { const up = await fetch(q, { headers: { 'Accept': 'application/json', 'User-Agent': 'lidar-lens nearby-photos' }, signal: AbortSignal.timeout(8000) });
+  try { const up = await fetch(api, { headers: { 'User-Agent': 'LiDAR-Lens-England-relay (+https://github.com/TimDaw37/lidar-lens)' }, signal: AbortSignal.timeout(10000) });
     if (!up.ok) return reply({ photos: [], reason: 'upstream' }); body = await up.json() }
   catch (e) { return reply({ photos: [], reason: 'upstream' }) }
   const raw = body.items || body.item || (body.channel && (body.channel.item || body.channel.items)) || (Array.isArray(body) ? body : []);
@@ -96,10 +132,20 @@ async function geograph(req, env, u, ctx) {
 }
 
 export default {
+  async scheduled(ev, env, ctx) { ctx.waitUntil(countBlocks(env)) },
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req, env, new Headers({ 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Max-Age': '86400' })) });
     if (u.pathname === '/') return err(req, env, 200, 'LiDAR Lens England & Wales relay: caches Environment Agency LiDAR Composite DTM 1 m and Welsh Government LiDAR DTM 1 m (both OGL) blocks for LiDAR Lens England & Wales, https://lidarlens.sarsen.org/');
+    if (u.pathname === '/_stats') {
+      const o = await env.BLOCKS.get(CM_STATS);
+      return new Response(o ? o.body : '{}', { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+    if (u.pathname === '/_recount') {
+      const o = await env.BLOCKS.get(CM_STATS); const j = o ? await o.json() : {};
+      if (j.at && Date.now() - Date.parse(j.at) < 600000 && !j.run) return new Response(JSON.stringify(j), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      return new Response(JSON.stringify(await countBlocks(env)), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
     if (u.pathname === '/api/geograph') return geograph(req, env, u, ctx);
     const wales = u.pathname === '/wales';
     if ((u.pathname !== '/wcs' && !wales) || req.method !== 'GET') return err(req, env, 404, 'not found');
@@ -116,40 +162,57 @@ export default {
     const key = `${wales ? 'wales' : 'wcs'}/${VER}/${r}/${bx}_${by}.tif`, cache = caches.default;
     const send = (body, src, type = 'image/tiff') => { const h = cors(req, env); h.set('Content-Type', type); h.set('Cache-Control', 'public, max-age=2592000, immutable'); h.set('X-Relay', src);
       return new Response(body, { status: 200, headers: h }) };
-    if (!cm) { const t = await getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1); return t.res ? cors2(req, env, t.res) : send(t.buf, t.src) }
-    const cmKey = 'cm1/' + key.replace(/\.tif$/, '.llc'), cmEdge = new Request('https://relay.invalid/e3/' + cmKey), CT = 'application/octet-stream';
+    if (!cm) { const t = await getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1, false); return t.res ? cors2(req, env, t.res) : send(t.buf, t.src) }
+    const cmKey = CM_PREFIX + key.replace(/\.tif$/, '.llc'), cmEdge = new Request('https://relay.invalid/e3/' + cmKey), CT = 'application/octet-stream';
     const hit = await cache.match(cmEdge);
     if (hit) return send(hit.body, (hit.headers.get('X-Empty') ? 'empty' : 'edge') + '-cm', CT);
     const obj = await env.BLOCKS.get(cmKey);
     if (obj) { const buf = await obj.arrayBuffer(); ctx.waitUntil(cache.put(cmEdge, new Response(buf, { headers: { 'Cache-Control': 'public, max-age=2592000' } }))); return send(buf, 'r2-cm', CT) }
-    const t = await getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1);
-    if (t.res) return cors2(req, env, t.res);
-    let out; try { out = await toCm(t.buf) } catch (e) { return send(t.buf, t.src) }   // a layout we cannot convert: the GeoTIFF itself (the client reads both)
-    const empty = t.src === 'empty';
-    ctx.waitUntil(Promise.all([empty ? null : env.BLOCKS.put(cmKey, out, { httpMetadata: { contentType: CT } }),
-      cache.put(cmEdge, new Response(out, { headers: { 'Cache-Control': 'public, max-age=2592000', ...(empty ? { 'X-Empty': '1' } : {}) } }))]));
-    return send(out, t.src + '-cm', CT);
+
+    // Coalesce concurrent cold misses for the same block in this isolate so upstream is hit once and R2 is written once.
+    let job = inflight.get(cmKey);
+    if (!job) {
+      job = (async () => {
+        const t = await getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1, false);
+        if (t.res) return { res: t.res };
+        let out; try { out = await toCm(t.buf) } catch (e) { return { buf: t.buf, src: t.src, type: 'image/tiff' } }
+        const empty = t.src === 'empty';
+        const full = empty ? false : await blocksFull(env);
+        const writes = [cache.put(cmEdge, new Response(out.slice(0), { headers: { 'Cache-Control': 'public, max-age=2592000', ...(empty ? { 'X-Empty': '1' } : {}) } }))];
+        if (!empty && !full) writes.push(env.BLOCKS.put(cmKey, out.slice(0), { httpMetadata: { contentType: CT } }));
+        ctx.waitUntil(Promise.all(writes));
+        return { buf: out, src: t.src + '-cm' + (full ? '-cap' : ''), type: CT };
+      })().finally(() => inflight.delete(cmKey));
+      inflight.set(cmKey, job);
+    }
+    const r0 = await job;
+    if (r0.res) return cors2(req, env, r0.res.clone());
+    return send(r0.buf.slice(0), r0.src, r0.type);
   }
 };
 const cors2 = (req, env, res) => { const h = cors(req, env, new Headers(res.headers)); return new Response(res.body, { status: res.status, headers: h }) };
 const errR = (s, msg, extra = {}) => new Response(msg, { status: s, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', ...extra } });
 
-// The GeoTIFF for one block: edge cache, then R2, then the source. Returns { buf, src } or { res } (an error to pass back).
-async function getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1) {
+// The GeoTIFF for one block: edge cache, then existing R2 copy (read-only fallback), then the source.
+// Never writes raw GeoTIFFs to R2 when storeTif is false (default for f=cm and legacy requests); only edge-caches them.
+async function getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1, storeTif = false) {
   // edge key e3/: bypasses any PoP-cached copy of purged R2 blocks (was e2/)
   const edgeKey = new Request('https://relay.invalid/e3/' + key), cache = caches.default;
   const hit = await cache.match(edgeKey);
   if (hit) return { buf: await hit.arrayBuffer(), src: hit.headers.get('X-Empty') ? 'empty' : 'edge' };
-  const obj = await env.BLOCKS.get(key);
-  if (obj) { const buf = await obj.arrayBuffer(); ctx.waitUntil(cache.put(edgeKey, new Response(buf.slice(0), { headers: { 'Cache-Control': 'public, max-age=2592000' } }))); return { buf, src: 'r2' } }
+  if (storeTif) {
+    const obj = await env.BLOCKS.get(key);
+    if (obj) { const buf = await obj.arrayBuffer(); ctx.waitUntil(cache.put(edgeKey, new Response(buf.slice(0), { headers: { 'Cache-Control': 'public, max-age=2592000' } }))); return { buf, src: 'r2' } }
+  }
   if (wales) {
     let W;
     try { W = await walesBlock(r, bx, by, BLOCK_PX) }
     catch (e) { const s = e.status === 429 || e.status === 503 ? e.status : 502; return { res: errR(s, 'Welsh LiDAR: ' + (e.message || e), s === 502 ? {} : { 'Retry-After': '5', 'X-Upstream': String(s) }) } }
     if (W.empty) { const buf = await emptyTiff(); ctx.waitUntil(cache.put(edgeKey, new Response(buf.slice(0), { headers: { 'Cache-Control': 'public, max-age=2592000', 'X-Empty': '1' } }))); return { buf, src: 'empty' } }
     const buf = W.tiff.buffer ? W.tiff.buffer.slice(W.tiff.byteOffset, W.tiff.byteOffset + W.tiff.byteLength) : W.tiff;
-    ctx.waitUntil(Promise.all([env.BLOCKS.put(key, buf.slice(0), { httpMetadata: { contentType: 'image/tiff' } }),
-      cache.put(edgeKey, new Response(buf.slice(0), { headers: { 'Cache-Control': 'public, max-age=2592000' } }))]));
+    const writes = [cache.put(edgeKey, new Response(buf.slice(0), { headers: { 'Cache-Control': 'public, max-age=2592000' } }))];
+    if (storeTif) writes.push(env.BLOCKS.put(key, buf.slice(0), { httpMetadata: { contentType: 'image/tiff' } }));
+    ctx.waitUntil(Promise.all(writes));
     return { buf, src: 'wales' };
   }
   const url = EA + `&subset=E(${x0},${x1})&subset=N(${y0},${y1})` + (r > 1 ? `&SCALEFACTOR=${1 / r}` : '') + '&client=' + encodeURIComponent(env.CLIENT_ID || 'lidar-lens-england');
@@ -163,8 +226,9 @@ async function getTif(env, ctx, wales, key, r, bx, by, x0, x1, y0, y1) {
   if (!tiff) return { res: errR(502, 'EA sent something other than a GeoTIFF', { 'X-Upstream': String(up.status) }) };
   let empty = false; try { empty = await isEmpty(buf) } catch (e) { empty = false }
   if (empty) { ctx.waitUntil(cache.put(edgeKey, new Response(buf.slice(0), { headers: { 'Cache-Control': 'public, max-age=2592000', 'X-Empty': '1' } }))); return { buf, src: 'empty' } }
-  ctx.waitUntil(Promise.all([env.BLOCKS.put(key, buf.slice(0), { httpMetadata: { contentType: 'image/tiff' } }),
-    cache.put(edgeKey, new Response(buf.slice(0), { headers: { 'Cache-Control': 'public, max-age=2592000' } }))]));
+  const writes = [cache.put(edgeKey, new Response(buf.slice(0), { headers: { 'Cache-Control': 'public, max-age=2592000' } }))];
+  if (storeTif) writes.push(env.BLOCKS.put(key, buf.slice(0), { httpMetadata: { contentType: 'image/tiff' } }));
+  ctx.waitUntil(Promise.all(writes));
   return { buf, src: 'ea' };
 }
 
